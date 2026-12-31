@@ -29,6 +29,13 @@ try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (S.on) localStorage.setItem(slot4(S.on.id, S.hr), JSON.stringify(S)); } catch {} sync(); };
 const cur = () => S.players.find(p => p.id === S.cur);
 let locks = 0;
+/* Troll-Modus: 5x schnell aufs Guthaben tippen. Beim Ausschalten kommt der alte Kontostand zurück. Duell, Live-Rakete und Kamelrennen bleiben fair. */
+const luck = () => !!S.tr && S.tr.id === S.cur;
+function toggleLuck() {
+  const p = cur(); if (!p || locks) return;
+  if (S.tr) { const q = S.players.find(x => x.id === S.tr.id); if (q) { q.bal = S.tr.bal; q.loan = S.tr.loan; } delete S.tr; } else streak = 0, S.tr = { id: p.id, bal: p.bal, loan: p.loan, n: 0 };
+  ui();
+}
 const slot4 = (id, hr) => `${KEY}:${id}${hr ? ':hr' : ''}`;
 const others = new Map(), online = () => !!S.on;
 const locked = () => { if (locks > 0) toast('Erst die laufende Runde beenden.'); return locks > 0; };
@@ -53,7 +60,7 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 
 function ui() {
   const hb = document.querySelector('.hbal'); if (hb) hb.textContent = eur(cur()?.bal || 0);
-  document.body.classList.toggle('hr', !!S.hr); document.querySelectorAll('.hrb').forEach(b => b.textContent = S.hr ? 'Zum normalen Tisch' : 'Highroller mit 100.000 €');
+  document.body.classList.toggle('lk', luck()); document.body.classList.toggle('hr', !!S.hr); document.querySelectorAll('.hrb').forEach(b => b.textContent = S.hr ? 'Zum normalen Tisch' : 'Highroller mit 100.000 €');
   const p = cur();
   $('#bal').textContent = p ? eur(p.bal) : '0 €';
   $('#curName').textContent = p ? 'Spielgeld' : 'Kein Spieler';
@@ -77,6 +84,7 @@ function ui() {
   $('#mute').setAttribute('aria-label', S.mute ? 'Ton an' : 'Ton aus');
   save();
 }
+let taps = []; $('.wallet').addEventListener('click', () => { const t = Date.now(); taps = [...taps.filter(x => t - x < 3000), t]; if (taps.length >= 5) { taps = []; toggleLuck(); } });
 $('#mute').onclick = () => { S.mute = !S.mute; ui(); };
 
 /* Spieler */
@@ -107,14 +115,15 @@ $('#reset').onclick = () => {
 };
 
 /* Ton */
-let ac;
+let ac, mix;
+const out = () => { if (!mix) { mix = ac.createDynamicsCompressor(); mix.threshold.value = -16; mix.ratio.value = 12; mix.connect(ac.destination); } return mix; };
 function tone(f, t = 0, d = .12, type = 'triangle', v = .12) {
   if (S.mute) return;
   try {
     ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
     const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime + t;
     o.type = type; o.frequency.setValueAtTime(f, n); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d);
-    o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d);
+    o.connect(g).connect(out()); o.start(n); o.stop(n + d);
   } catch {}
 }
 function boom() {
@@ -124,7 +133,7 @@ function boom() {
     const len = ac.sampleRate * .7, b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = .5;
-    s.buffer = b; s.connect(f).connect(g).connect(ac.destination); s.start();
+    s.buffer = b; s.connect(f).connect(g).connect(out()); s.start();
   } catch {}
 }
 function noise(d, freq, q, vol, env) {
@@ -132,7 +141,7 @@ function noise(d, freq, q, vol, env) {
   try {
     ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
     const len = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, len, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < len; i++) a[i] = (Math.random() * 2 - 1) * env(i / len);
-    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol; s.buffer = b; s.connect(f).connect(g).connect(ac.destination); s.start(); return f;
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol; s.buffer = b; s.connect(f).connect(g).connect(out()); s.start(); return f;
   } catch {}
 }
 const clack = (v = 1) => noise(.05, 2600, 3, .9 * v, x => (1 - x) ** 6);
@@ -192,6 +201,7 @@ function drawCoins(g, dt) {
   for (const c of coins) {
     c.vy += 620 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.a += c.w * dt; if (c.y < -40) continue;
     const k = Math.cos(c.a), w = Math.max(.12, Math.abs(k)); g.save(); g.translate(c.x, c.y); g.scale(w, 1);
+    if (c.e) { g.font = `${c.r * 3}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(c.e, 0, 0); g.restore(); continue; }
     g.fillStyle = k > 0 ? '#ffc93d' : '#d9921a'; g.beginPath(); g.arc(0, 0, c.r, 0, 7); g.fill(); g.lineWidth = c.r * .16; g.strokeStyle = '#a5650a'; g.stroke();
     if (w > .35) { g.fillStyle = '#8a5204'; g.font = `800 ${c.r * 1.25}px Figtree,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('€', 0, c.r * .06); }
     g.restore();
@@ -209,7 +219,31 @@ function fanfare(l) {
   if (l === 3) for (let i = 0; i < 14; i++) tone(i % 2 ? 1175 : 880, 1.2 + i * .13, .13, 'square', .06);
 }
 const SLOTN = new Set(Object.values(SLOTS).map(x => x.name));
+/* Volle Eskalation im Troll-Modus, wird mit jedem Gewinn in Folge schlimmer */
+const HYPE = ['JACKPOT!', 'SCHON WIEDER?!', 'DAS GIBT’S NICHT!', 'VIER IN FOLGE!!', 'ER HÖRT NICHT AUF!', 'RUFT DEN CHEF!!', 'ABSOLUT KRANK!!!', 'DER AUTOMAT BRENNT!', 'EINER NOCH!!!', 'DAS CASINO IST PLEITE!'];
+let streak = 0, hypeT;
+function horn(t) { [0, .16, .32, .52].forEach((d, i) => [466, 470, 587, 932].forEach(f => tone(f, t + d, i === 3 ? .7 : .12, 'sawtooth', .09))); }
+function hypeSound(n, sec) {
+  horn(0); boom(); if (n > 4) horn(1.6); if (n > 7) horn(3.2);
+  const b = .42; for (let i = 0; i * b < sec - .6; i++) { const t = .9 + i * b; tone(58, t, .24, 'sine', .55); tone(110, t, .07, 'square', .12); [0, .5].forEach(o => tone(6200, t + o * b, .03, 'square', .025)); const k = [220, 220, 262, 196][Math.floor(i / 2) % 4]; tone(k / 2, t + b / 2, .18, 'sawtooth', .13); [1, 1.26, 1.5, 2].forEach((q, j) => tone(k * 2 * q, t + j * b / 4, .1, 'square', .045)); }
+  for (let i = 0; i < 40 + n * 12; i++) tone(2200 + Math.random() * 3200, Math.random() * sec, .12, 'sine', .04);
+  noise(sec, 1500, .5, .3, x => Math.min(1, x * 8) * (1 - x) ** .6 * (.7 + .3 * Math.sin(x * 90)));
+  for (let i = 0; i < 12; i++) tone(i % 2 ? 1175 : 830, .3 + i * .17, .17, 'square', .05);
+}
+function hype(p, plus) {
+  const n = Math.min(10, ++streak), last = streak === 10, ms = last ? 13000 : 5200 + n * 250, box = $('#win'), amt = $('#winAmt'), t0 = performance.now(), sumUp = last && S.tr ? Math.max(plus, p.bal - S.tr.bal) : plus;
+  hypeSound(n, ms / 1000); clearTimeout(winT); clearInterval(hypeT); cancelAnimationFrame(winRaf); const len = eur(sumUp).length + 1;
+  $('#winTitle').textContent = HYPE[n - 1]; $('#winWho').textContent = last ? `${p.name}: 10 Gewinne in Folge` : streak > 1 ? `${p.name}: ${streak} Gewinne in Folge` : `${p.name} räumt ab`; amt.style.fontSize = len > 9 ? `min(150px, ${165 / len}vw)` : '';
+  box.className = ''; void box.offsetWidth; box.className = 'on t3 hype' + (last ? ' final' : ''); document.body.classList.remove('quake'); void document.body.offsetWidth; if (!calm) document.body.classList.add('quake', 'party');
+  const E = ['💸', '🤑', '🔥', '💰', '🎆', '👑', '🚨', '💎'], drop = q => { if (calm || coins.length > 700) return; for (let i = 0; i < q; i++) coins.push({ x: Math.random() * innerWidth, y: -40 - Math.random() * 300, vx: (Math.random() - .5) * 120, vy: 200 + Math.random() * 300, r: 9 + Math.random() * 9, a: 0, w: 2 + Math.random() * 4, e: E[ri(E.length)] }); };
+  fireworks(ms); rain(160 + n * 25, 2500); fountain(70 + n * 12); drop(30 + n * 5); let k = 0;
+  hypeT = setInterval(() => { drop(12 + n * 2); fountain(26 + n * 4); if (++k % 2) boom(); if (!calm) { document.body.classList.remove('quake'); void document.body.offsetWidth; document.body.classList.add('quake'); } }, 900);
+  if (!S.mute) try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(HYPE[n - 1].toLowerCase().replace(/!+/g, '!') + (last ? ` ${p.name} hat alles gewonnen! Wahnsinn!` : ` ${p.name}!`)); u.lang = 'de-DE'; u.pitch = Math.min(2, 1.2 + n * .08); u.rate = 1.05 + n * .03; setTimeout(() => speechSynthesis.speak(u), 650); } catch {}
+  const up = last ? 4500 : 2200; (function f() { const q = Math.min(1, (performance.now() - t0) / up); amt.textContent = '+' + eur(sumUp * (1 - (1 - q) ** 3)); if (q < 1) winRaf = requestAnimationFrame(f); })();
+  winT = setTimeout(() => { clearInterval(hypeT); box.className = ''; document.body.classList.remove('quake', 'party'); }, ms);
+}
 function celebrate(p, game, plus, m) {
+  if (luck() && m >= 2 && game !== 'Duell') return hype(p, plus); clearInterval(hypeT); document.body.classList.remove('party');
   let l = TIERS.length - 1; while (m < TIERS[l].min) l--;
   if (game === 'Plinko' && m < 1.5 || SLOTN.has(game) && m < 2) return sound('win');
   const T = TIERS[l], box = $('#win'), amt = $('#winAmt'), len = eur(plus).length + 1; amt.style.fontSize = len > 9 ? `min(110px, ${170 / len}vw)` : ''; const title = T.t[ri(T.t.length)], t0 = performance.now(), up = Math.min(T.ms * .55, 1900);
@@ -333,7 +367,7 @@ GAMES.rakete = { name: 'Rakete', mount(C, T) {
     if (!inn.length) return S.players.some(p => p.bal > 0) ? toast('Mindestens einer muss mitfliegen.') : toast('Alle pleite. In der Rangliste gibt es Nachschub.');
     const bad = inn.find(r => !(r.bet >= 1) || r.bet > r.p.bal); if (bad) return take(bad.p, bad.bet) && 0;
     locks++; inn.forEach(r => { take(r.p, r.bet); r.out = 0; });
-    crash = crashPoint(); t0 = performance.now(); phase = 'fly'; sub.textContent = ''; M.className = 'mult';
+    crash = crashPoint(); if (luck()) crash = Math.max(crash, 15 + rnd() * 35); t0 = performance.now(); phase = 'fly'; sub.textContent = ''; M.className = 'mult';
     C.replaceChildren(el('div', { className: 'note' }, inn.length > 1 ? 'Eigenen Knopf drücken, um rauszugehen.' : 'Drücken, um rauszugehen.'), el('div', { className: 'cout' }, ...inn.map((r, i) => {
       r.val = el('span', {}, ''); r.btn = el('button', { style: `--c:${r.p.color}`, onclick: () => out(r) }, el('span', {}, (inn.length > 1 ? `${i + 1}  ` : '') + r.p.name), r.val); return r.btn;
     })), inn.length > 1 ? el('div', { className: 'note' }, `Am Laptop gehen auch die Tasten 1 bis ${inn.length}.`) : null);
@@ -401,6 +435,7 @@ GAMES.minen = { name: 'Minen', mount(C, T) {
   }
   function pick(i) {
     if (!run) return; const t = tiles[i]; t.disabled = true;
+    if (luck() && run.bombs.has(i)) { const fr = tiles.map((_, j) => j).filter(j => j !== i && !run.bombs.has(j) && !tiles[j].className); if (fr.length) { run.bombs.delete(i); run.bombs.add(fr[ri(fr.length)]); } }
     if (run.bombs.has(i)) { t.className = 'boom'; t.innerHTML = BOMB; boom(); return end(false); }
     run.k++; t.className = 'star'; t.innerHTML = STAR; tone(500 + run.k * 60); btn.disabled = false; btn.textContent = `${fmt(run.bet * mineMult(run.m, run.k))} auszahlen`; info();
     if (run.k === 25 - run.m) end(true);
@@ -421,7 +456,7 @@ GAMES.plinko = { name: 'Plinko', mount(C, T) {
   const rk = seg('Risiko', [['low', 'Niedrig'], ['mid', 'Mittel'], ['high', 'Hoch']], risk, v => { risk = v; upd(); }), rw = seg('Reihen', [[8, '8'], [12, '12'], [16, '16']], rows, v => { rows = v; upd(); });
   C.append(B, rk, rw, go('Kugel fallen lassen', () => {
     if (balls.length >= 25) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; locks++; rk.lock(true); rw.lock(true);
-    const path = [0]; for (let i = 0; i < rows; i++) path.push(path[i] + (rnd() < .5 ? 0 : 1)); balls.push({ p, bet, path, t: 0, r: -1 });
+    let path; const min = Math.max(1.05, Math.max(...tab) * .05); do { path = [0]; for (let i = 0; i < rows; i++) path.push(path[i] + (rnd() < .5 ? 0 : 1)); } while (luck() && tab[path[rows]] < min); balls.push({ p, bet, path, t: 0, r: -1 });
   }), el('div', { className: 'note' }, 'Mehrere Kugeln gleichzeitig sind erlaubt.'));
   const col = i => { const d = Math.abs(i - rows / 2) / (rows / 2), a = [124, 88, 200], b = [255, 91, 134], c = [255, 194, 75], [x, y, k] = d < .5 ? [a, b, d * 2] : [b, c, d * 2 - 1]; return `rgb(${x.map((v, j) => Math.round(v + (y[j] - v) * k))})`; };
   function frame(t) {
@@ -452,7 +487,7 @@ GAMES.wuerfel = { name: 'Würfel', mount(C, T) {
   const draw = () => { a.textContent = (over ? 'über ' : 'unter ') + tgt; b.textContent = ch() + ' %'; c.textContent = mx(99 / ch()); const [l, r] = over ? ['#ff5b86', '#4be3ac'] : ['#4be3ac', '#ff5b86']; tr.style.background = `linear-gradient(90deg,${l} ${tgt}%,${r} ${tgt}%)`; };
   C.append(B, sg, go('Würfeln', async () => {
     if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; sl.disabled = true; sg.lock(true);
-    const v = ri(10000) / 100, won = over ? v >= tgt : v < tgt, m = 99 / ch();
+    let v = ri(10000) / 100; while (luck() && !(over ? v >= tgt : v < tgt)) v = ri(10000) / 100; const won = over ? v >= tgt : v < tgt, m = 99 / ch();
     sound('tick'); res.textContent = fx2(v); res.className = 'pin ' + (won ? 'win' : 'lose'); res.style.opacity = 1; res.style.left = v + '%'; await wait(360);
     locks--; settle(p, 'Würfel', bet, won ? bet * m : 0); busy = false; sl.disabled = false; sg.lock(false);
   }), el('div', { className: 'note' }, 'Regler verschieben: weniger Chance, mehr Auszahlung.')); draw();
@@ -513,7 +548,7 @@ GAMES.roulette = { name: 'Roulette', mount(C, T) {
     if (busy) return; const p = cur(), tot = sum(); if (!w3) return toast('Der Kessel wird noch aufgebaut.'); if (!tot) return toast('Erst Chips auf den Tisch legen.'); if (!take(p, tot)) return;
     busy = true; locks++; btn.disabled = true; clearHit(); T.classList.add('live'); say('Nichts geht mehr', true);
     if (small) wheel.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
-    const n = ri(37); rolling(5.6); await w3.spin(n, i => clack(1 - i * .15));
+    let n = ri(37); if (luck()) { const w = k => Object.entries(bets).reduce((a, [b, v]) => a + v * rouletteMult(b, k), 0), top = Math.max(...WHEEL.map(w)), ok = WHEEL.filter(k => w(k) === top); n = ok[ri(ok.length)]; } rolling(5.6); await w3.spin(n, i => clack(1 - i * .15));
     const name = n ? `${n}, ${RED.has(n) ? 'Rot' : 'Schwarz'}, ${n % 2 ? 'Ungerade' : 'Gerade'}` : 'Null'; say(name, true); cells['n' + n].classList.add('hit');
     S.rh.unshift(n); S.rh.length = Math.min(20, S.rh.length); drawHist();
     const back = Object.entries(bets).reduce((a, [k, v]) => a + v * rouletteMult(k, n), 0);
@@ -538,7 +573,7 @@ GAMES.blackjack = { name: 'Blackjack', mount(C, T) {
     const b = (t, f, c = 'quiet') => el('button', { className: 'btn ' + c, disabled: r.wait, onclick: f }, t), k = [b('Karte', hit, 'go'), b('Stehen', stand, 'out')];
     if (hand.length === 2 && r.p.bal >= r.bet) k.push(b('Verdoppeln', dbl)); box.replaceChildren(el('div', { className: 'acts' }, ...k));
   }
-  function deal() { const p = cur(), bet = S.bet; if (r || !take(p, bet)) return; locks++; r = { p, bet }; msg = ''; bank = [card(), card()]; hand = [card(), card()]; hide = true; draw(); btns(); if (bjVal(hand) === 21) finish(); else if (bjVal(bank) === 21 && bank[0].r === 1) finish(); }
+  function deal() { const p = cur(), bet = S.bet; if (r || !take(p, bet)) return; locks++; r = { p, bet }; msg = ''; bank = [card(), card()]; hand = [card(), card()]; if (luck()) { hand[0].r = 1; hand[1].r = 10 + ri(4); while (bjVal(bank) === 21) bank[1] = card(); } hide = true; draw(); btns(); if (bjVal(hand) === 21) finish(); else if (bjVal(bank) === 21 && bank[0].r === 1) finish(); }
   function hit() { if (r.wait) return; hand.push(card()); draw(); const v = bjVal(hand); if (v > 21) finish(); else if (v === 21) stand(); else btns(); }
   function dbl() { if (r.wait || !take(r.p, r.bet)) return; r.bet *= 2; hand.push(card()); draw(); bjVal(hand) > 21 ? finish() : stand(); }
   async function stand() { if (r.wait) return; r.wait = true; btns(); await wait(350); hide = false; draw(); while (bjVal(bank) < 17) { await wait(600); bank.push(card()); draw(); } await wait(300); finish(); }
@@ -557,7 +592,7 @@ GAMES.slot = { name: 'Slot', mount(C, T) {
   T.append(cab, el('div', { className: 'pays' }, ...REEL.map(r => el('div', {}, el('span', {}, r[0] + r[0] + r[0]), el('b', {}, r[2] + '×'))).reverse()));
   C.append(B, go('Drehen', async () => {
     if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; disp.textContent = 'Dreht'; cab.className = 'cab spin';
-    const r = [slotPick(), slotPick(), slotPick()], near = r[0] === r[1];
+    const r = [slotPick(), slotPick(), slotPick()]; if (luck()) r.fill(S.tr.n++ < 10 ? 4 : 1 + ri(4)); const near = r[0] === r[1];
     await Promise.all(strips.map(async (s, i) => {
       const n = 22 + i * 10 + (i === 2 && near ? 22 : 0), old = [...s.children].slice(0, 3), D = calm ? 200 : 900 + i * 480 + (i === 2 && near ? 1300 : 0);
       s.replaceChildren(sym(slotPick()), sym(r[i]), sym(slotPick()), ...Array.from({ length: n }, () => sym(slotPick())), ...old); const h = s.firstChild.offsetHeight;
@@ -608,7 +643,7 @@ function slot5(id) { const c = SLOTS[id]; return { name: c.name, mount(C, T) {
       if (n === 5) break;
       const cardBox = el('div', {}, el('div', { className: 'card back' })), pick = (t, k, cl) => el('button', { className: 'btn big ' + cl, onclick: () => choose?.(k) }, t); autoB.disabled = true; autoB.textContent = 'Oben Rot oder Schwarz tippen';
       ban.replaceChildren(el('strong', { className: 'rk1' }, `${eur(v)} auf ${eur(v * 2)}`), cardBox, el('div', { className: 'rb' }, pick('Rot', 1, 'rr'), pick('Schwarz', 0, 'ss'))); ban.classList.add('on'); a = await ask(); if (a === 'take') break; if (a === 'risk') { n--; continue; }
-      spinB.disabled = true; const s = ri(4), r = 1 + ri(13); for (let i = 0; i < 7; i++) { tone(300 + i * 70, 0, .07, 'square', .05); await wait(110); }
+      spinB.disabled = true; const s = luck() ? ri(2) * 2 + a : ri(4), r = 1 + ri(13); for (let i = 0; i < 7; i++) { tone(300 + i * 70, 0, .07, 'square', .05); await wait(110); }
       cardBox.replaceChildren(cardEl({ 1: 'A', 11: 'B', 12: 'D', 13: 'K' }[r] || r, s)); if (s % 2 !== a) { v = 0; sum.textContent = eur(0); sound('lose'); info.textContent = 'Risiko verloren'; await wait(1200); break; }
       v *= 2; sum.textContent = eur(v); fanfare(1); rain(40, 900); info.textContent = `Verdoppelt auf ${eur(v)}`; await wait(1000);
     }
@@ -616,7 +651,7 @@ function slot5(id) { const c = SLOTS[id]; return { name: c.name, mount(C, T) {
   }
   async function spin() {
     if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return stop(); busy = true; locks++; if (auto) auto--; lab(); sum.textContent = eur(0); info.textContent = auto ? `Autospiel, noch ${auto}` : 'Viel Glück';
-    const R = slotPlay(c, rnd), iv = setInterval(() => alive && sound('tick'), 85); await roll(R.steps[0]); clearInterval(iv); let tot = R.steps[0].win * bet / 10; sum.textContent = eur(tot);
+    let R = slotPlay(c, rnd); if (luck()) for (let i = 0; i < 4000 && R.mult < 8; i++) R = slotPlay(c, rnd); const iv = setInterval(() => alive && sound('tick'), 85); await roll(R.steps[0]); clearInterval(iv); let tot = R.steps[0].win * bet / 10; sum.textContent = eur(tot);
     if (R.steps[0].cells.length) await hot(R.steps[0].cells, R.steps[0].lines);
     const bo = R.steps[0].bonus;
     if (bo) {
@@ -831,7 +866,7 @@ GAMES.rad = { name: 'Glücksrad', mount(C, T) {
   g.translate(450, 450); SEG.forEach((m, i) => { const a = (i * A - 90) * Math.PI / 180, h = A * Math.PI / 360; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 438, a - h, a + h); g.fillStyle = COL[m]; g.fill(); g.strokeStyle = '#d9a441'; g.lineWidth = 3; g.stroke(); g.save(); g.rotate(a); g.fillStyle = m ? m === 7 ? '#2a1800' : '#fff' : '#7d8596'; g.font = '800 46px "Barlow Condensed",Figtree,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(m ? String(m).replace('.', ',') + '×' : '0', 415, 0); g.restore(); });
   g.beginPath(); g.arc(0, 0, 105, 0, 7); { const q = g.createRadialGradient(-35, -40, 8, 0, 0, 110); q.addColorStop(0, '#fff3c4'); q.addColorStop(.4, '#e3aa3d'); q.addColorStop(1, '#8a5a12'); g.fillStyle = q; } g.fill(); g.lineWidth = 14; g.strokeStyle = '#ffc24b'; g.stroke(); T.append(w, out);
   C.append(B, go('Rad drehen', async () => {
-    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; out.textContent = ''; const i = ri(N), r0 = rot, r1 = Math.ceil(rot / 360) * 360 + 360 * 5 - i * A + (rnd() - .5) * A * .8, D = calm ? 400 : 5200, t0 = performance.now(); let q = 0;
+    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; out.textContent = ''; const i = luck() ? [12, 4, 17][ri(3)] : ri(N), r0 = rot, r1 = Math.ceil(rot / 360) * 360 + 360 * 5 - i * A + (rnd() - .5) * A * .8, D = calm ? 400 : 5200, t0 = performance.now(); let q = 0;
     await new Promise(ok => (function f() { const k = Math.min(1, (performance.now() - t0) / D); rot = r0 + (r1 - r0) * (1 - (1 - k) ** 3.2); cv.style.transform = `rotate(${rot}deg)`; const s = Math.floor(rot / A + .5); if (s !== q) { q = s; sound('tick'); } k < 1 ? requestAnimationFrame(f) : ok(); })());
     locks--; busy = false; out.className = 'result ' + (SEG[i] ? 'win' : 'lose'); out.textContent = SEG[i] ? mx(SEG[i]) : 'Nichts'; settle(p, 'Glücksrad', bet, bet * SEG[i]);
   }), el('div', { className: 'note' }, 'Einmal gibt es die 7, dafür viele Nieten.')); return { off() {} };
@@ -846,6 +881,7 @@ GAMES.turm = { name: 'Turm', mount(C, T) {
   }
   function pick(f, i) {
     if (!run || f !== run.k) return; rows[f].forEach(x => { x.disabled = true; x.className = ''; }); const x = rows[f][i];
+    if (luck() && run.b[f] === i) run.b[f] = (i + 1) % w;
     if (run.b[f] === i) { x.className = 'boom'; x.innerHTML = BOMB; boom(); return end(false); }
     x.className = 'star'; x.innerHTML = STAR; run.k++; tone(440 * 1.12 ** run.k, 0, .18); if (run.k === FL) return end(true); btn.disabled = false; btn.textContent = `${eur(run.bet * mult(run.k))} auszahlen`; rows[run.k].forEach(y => { y.disabled = false; y.className = 'now'; });
   }
@@ -860,7 +896,7 @@ GAMES.hilo = { name: 'Hi-Lo', mount(C, T) {
   const pr = d => (d > 0 ? 14 - c.r : c.r) / 13;
   function ref() { pile.replaceChildren(face(c)); hist.replaceChildren(...past.slice(-9).map(x => el('span', { className: x.s % 2 ? 'red' : '' }, (N[x.r] || x.r) + ['♠', '♥', '♣', '♦'][x.s] + '\uFE0E'))); for (const [b, d, t] of [[hi, 1, 'Höher'], [lo, -1, 'Tiefer']]) { b.disabled = !run || pr(d) === 1; b.textContent = pr(d) === 1 ? `${t}, zu sicher` : `${t}, ${mx(.99 / pr(d))}`; } B.lock(!!run); btn.className = run ? 'btn quiet big' : 'btn go big'; btn.disabled = !!run && !run.k; btn.textContent = run ? run.k ? `${eur(run.bet * run.m)} auszahlen` : 'Höher oder tiefer?' : 'Starten'; kv.replaceChildren('Aktuell', el('b', {}, run ? mx(run.m) : '–')); }
   function act() { if (run) return end(true); const p = cur(), bet = S.bet; if (!take(p, bet)) return; locks++; past = []; c = draw(); run = { p, bet, m: 1, k: 0 }; ref(); }
-  function guess(d) { if (!run) return; const q = pr(d), o = c; past.push(o); c = draw(); sound('tick'); if (d > 0 ? c.r >= o.r : c.r <= o.r) { run.m *= .99 / q; run.k++; tone(440 * 1.1 ** Math.min(20, run.k), 0, .18); ref(); } else { const r = run; run = null; locks--; ref(); settle(r.p, 'Hi-Lo', r.bet, 0); } }
+  function guess(d) { if (!run) return; const q = pr(d), o = c; past.push(o); do c = draw(); while (luck() && !(d > 0 ? c.r >= o.r : c.r <= o.r)); sound('tick'); if (d > 0 ? c.r >= o.r : c.r <= o.r) { run.m *= .99 / q; run.k++; tone(440 * 1.1 ** Math.min(20, run.k), 0, .18); ref(); } else { const r = run; run = null; locks--; ref(); settle(r.p, 'Hi-Lo', r.bet, 0); } }
   function end() { const r = run; run = null; locks--; ref(); settle(r.p, 'Hi-Lo', r.bet, r.bet * r.m); }
   ref(); return { off() {} };
 } };

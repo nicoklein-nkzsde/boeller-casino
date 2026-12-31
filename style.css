@@ -405,3 +405,17 @@ dialog{border-radius:10px;background:#1c1f26}#react{padding:28px 0 0}#react butt
 .m5 .reel{height:clamp(186px,30vw,384px)}
 .ban .rk1{font-size:clamp(28px,5vw,56px)}.rb{display:flex;gap:12px;width:min(90%,380px)}.rb .rr{background:#d0142c;color:#fff}.rb .ss{background:#17191f;color:#fff;box-shadow:inset 0 0 0 2px #fff8}
 @media(max-width:860px){.deck{grid-template-columns:19px 1fr 19px;gap:2px}.marks{gap:2px}.marks i{font-size:14px;border-radius:3px}.m5 .reel{height:52vw}.sign{font-size:30px;padding:2px 0 7px}.msg{font-size:15px;padding-top:6px;min-height:28px}.hud{padding:5px 10px}.hud b{font-size:20px}.ban .card{width:62px;height:88px}.ban{gap:8px}.ban .rk1{font-size:27px}.rb .btn{min-height:44px}}
+
+.lk .logo svg{fill:#fff}.wallet{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+
+/* Eskalation */
+#win.hype{overflow:hidden;background:#170526d9}#win.hype>*{position:relative;z-index:1}
+#win.hype::before{content:"";position:absolute;left:50%;top:50%;width:250vmax;height:250vmax;margin:-125vmax;background:repeating-conic-gradient(#ff2d7e55 0 12deg,#0000 12deg 24deg,#ffc93d55 24deg 36deg,#0000 36deg 48deg,#25d6ff55 48deg 60deg,#0000 60deg 72deg);animation:beams 9s linear infinite}
+#win.hype::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 130px 40px #ffc93d;animation:rim 1.6s ease-in-out infinite alternate}
+@keyframes beams{to{transform:rotate(360deg)}}@keyframes rim{to{box-shadow:inset 0 0 180px 60px #ff2d7e}}
+#win.hype #winTitle{font-size:clamp(40px,9vw,140px);line-height:.95;animation:slam .45s cubic-bezier(.2,1.8,.4,1),party 1.6s linear infinite,wob .84s ease-in-out infinite alternate}
+#win.hype #winAmt{font-size:clamp(56px,14vw,210px)}#win.hype #winWho{font-size:clamp(20px,3vw,40px);font-weight:800;text-shadow:0 2px 6px #000}
+@keyframes wob{from{rotate:-3deg;scale:.97}to{rotate:3deg;scale:1.05}}
+#win.final{background:#2a0a00e6}#win.final::before{animation-duration:4.500s}
+.party .shell{animation:sway .84s ease-in-out infinite alternate}@keyframes sway{from{transform:rotate(-.6deg) scale(1.01)}to{transform:rotate(.6deg) scale(1.03)}}
+@media(prefers-reduced-motion:reduce){#win.hype::before,#win.hype::after{animation:none}}
