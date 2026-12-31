@@ -23,7 +23,7 @@ const COLORS = ['#ffc24b', '#ff7d9f', '#4be3ac', '#7cc4ff', '#c79bff', '#ff9d5c'
 
 /* ---------- Zustand ---------- */
 const KEY = 'boeller-casino';
-const fresh = () => ({ players: [], cur: null, log: [], hist: [], bet: 50, mute: false, year: new Date().getFullYear(), game: 'rakete' });
+const fresh = () => ({ players: [], cur: null, log: [], hist: [], bet: 50, mute: false, year: new Date().getFullYear(), game: 'lobby' });
 let S = fresh();
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (S.on) localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} sync(); };
@@ -38,10 +38,10 @@ function take(p, amt) {
   if (amt > p.bal) { toast(p.bal ? `${p.name} hat nur noch ${eur(p.bal)}.` : `${p.name} ist pleite. In der Rangliste gibt es Nachschub.`); return false; }
   p.bal -= amt; ui(); return true;
 }
-const logIt = (n, g, d) => { S.log.unshift({ n, g, d }); S.log.length = Math.min(S.log.length, 8); };
+const logIt = (n, g, d, b, m) => { S.log.unshift({ n, g, d, b, m, t: Date.now() }); S.log.length = Math.min(S.log.length, 10); };
 function settle(p, game, bet, back) {
   back = Math.round(back);
-  p.bal += back; logIt(p.name, game, back - bet); report(p.name, game, back - bet, bet ? back / bet : 0);
+  p.bal += back; logIt(p.name, game, back - bet, bet, bet ? back / bet : 0); report(p.name, game, back - bet, bet ? back / bet : 0);
   if (back > bet) celebrate(p, game, back - bet, back / bet); else if (back < bet) sound('lose');
   ui();
 }
@@ -53,13 +53,13 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 function ui() {
   const p = cur();
   $('#bal').textContent = p ? eur(p.bal) : '0 €';
-  $('#curName').textContent = p ? p.name + ', Spielgeld' : 'Kein Spieler';
+  $('#curName').textContent = p ? 'Spielgeld' : 'Kein Spieler';
   $('#turns').replaceChildren(...S.players.map(q => {
     const b = el('button', { onclick() { if (q.id === S.cur || !(game && game.free) && locked()) return; S.cur = q.id; ui(); game && game.turn && game.turn(); } },
       el('i', { style: `--c:${q.color}` }), q.name);
     b.setAttribute('aria-pressed', q.id === S.cur); return b;
   }));
-  $('#turns').style.display = S.players.length > 1 && S.game !== 'rakete' && !online() ? '' : 'none';
+  $('#turns').style.display = S.players.length > 1 && !['rakete', 'lobby'].includes(S.game) && !online() ? '' : 'none';
   const net = q => q.bal - q.loan;
   $('#rank').replaceChildren(...(online() ? [...S.players, ...others.values()] : [...S.players]).sort((a, b) => net(b) - net(a)).map(q => el('li', { className: 'rk' + (online() && !here(q) ? ' away' : '') },
     el('i', { style: `--c:${q.color}` }), el('span', {}, q.name + (online() && q.id === S.on.id ? ' (du)' : '')),
@@ -67,8 +67,8 @@ function ui() {
     q.loan ? el('small', {}, `${eur(q.loan)} geliehen`) : null,
     q.bal < 10 && !locks && S.players.includes(q) ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 €.`); ui(); } }, '1.000 € leihen') : null,
     el('b', {}, eur(q.bal)))));
-  $('#log').replaceChildren(...(S.log.length ? S.log.map(l => el('li', {}, el('span', {}, l.n), el('small', {}, l.g),
-    el('b', { className: l.d > 0 ? 'win' : l.d < 0 ? 'lose' : '' }, (l.d > 0 ? '+' : '') + eur(l.d)))) : [el('li', { className: 'empty' }, 'Noch keine Runde gespielt.')]));
+  $('#log').replaceChildren(...(S.log.length ? S.log.map(l => el('tr', {}, el('td', {}, l.g), el('td', {}, l.n), el('td', {}, l.b ? eur(l.b) : '–'), el('td', {}, l.m != null ? mx(l.m) : '–'), el('td', { className: l.d > 0 ? 'win' : '' }, (l.d > 0 ? '+' : '') + eur(l.d)))) : [el('tr', {}, el('td', { colSpan: 5, className: 'empty' }, 'Noch keine Runde gespielt.'))]));
+  if (S.game === 'lobby') lobbyLive();
   $('#openPlayers').textContent = online() ? 'Einladen' : 'Spieler'; $('#react').hidden = !online();
   $('#mute').innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>' + (S.mute ? '<path d="M17 9l5 6M22 9l-5 6"/>' : '<path d="M17 9a4 4 0 010 6M19.500 6.500a8 8 0 010 11"/>') + '</svg>';
   $('#mute').setAttribute('aria-label', S.mute ? 'Ton an' : 'Ton aus');
@@ -225,10 +225,10 @@ function clock() {
   if (y > S.year) {
     S.year = y; S.players.forEach(p => p.bal += 1000); ui(); fireworks(20000); toast(`Frohes neues Jahr! 1.000 € für alle.`);
   }
-  if (n.getMonth() === 0 && n.getDate() === 1) { $('#clockLabel').textContent = 'Frohes neues Jahr'; $('#clock').textContent = y; return; }
+  if (n.getMonth() === 0 && n.getDate() === 1) { $('#clockLabel').textContent = 'Frohes neues Jahr'; $('#hClock').textContent = $('#clock').textContent = y; $('#hTitle').textContent = 'Frohes neues Jahr'; return; }
   const s = Math.ceil((new Date(y + 1, 0, 1) - n) / 1000), d = Math.floor(s / 86400), pad = v => String(v).padStart(2, '0');
   $('#clockLabel').textContent = `Bis ${y + 1}`;
-  $('#clock').textContent = (d ? d + ' T ' : '') + [Math.floor(s % 86400 / 3600), Math.floor(s % 3600 / 60), s % 60].map(pad).join(':');
+  $('#hClock').textContent = $('#clock').textContent = (d ? d + ' T ' : '') + [Math.floor(s % 86400 / 3600), Math.floor(s % 3600 / 60), s % 60].map(pad).join(':');
 }
 setInterval(clock, 250);
 
@@ -354,11 +354,11 @@ GAMES.rakete = { name: 'Rakete', mount(C, T) {
   function frame(t) {
     const dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t;
     if (live) tick();
-    g.fillStyle = '#120b28'; g.fillRect(0, 0, W, Ht);
+    { const q = g.createLinearGradient(0, 0, 0, Ht); q.addColorStop(0, '#05070f'); q.addColorStop(.6, '#101b3c'); q.addColorStop(1, '#3a2348'); g.fillStyle = q; g.fillRect(0, 0, W, Ht); }
     const m = phase === 'fly' ? multAt(performance.now()) : 1, e = phase === 'fly' ? (performance.now() - t0) / 1000 : 0;
     g.fillStyle = '#f5f1ff'; for (const [x, y, r] of stars) { g.globalAlpha = .25 + r * .3; g.fillRect(x * W, (y * Ht + e * 24 * r) % (Ht * .9), r * 1.5, r * 1.5); } g.globalAlpha = 1;
     const drop = Math.min(Ht * .2, e * 14), cw = W / city.length;
-    city.forEach(([h, l], i) => { const top = Ht - h * Ht - 30 + drop; g.fillStyle = '#281d4d'; g.fillRect(i * cw, top, cw + 1, Ht); g.fillStyle = '#ffc24b'; g.globalAlpha = .55; if (l > .4) g.fillRect(i * cw + cw * .3, top + 10, 4, 5); if (l > .6) g.fillRect(i * cw + cw * .6, top + 22, 4, 5); g.globalAlpha = 1; });
+    city.forEach(([h, l], i) => { const top = Ht - h * Ht - 30 + drop; g.fillStyle = i % 3 ? '#090c16' : '#0d1220'; g.fillRect(i * cw, top, cw + 1, Ht); g.fillStyle = '#ffc24b'; g.globalAlpha = .55; if (l > .4) g.fillRect(i * cw + cw * .3, top + 10, 4, 5); if (l > .6) g.fillRect(i * cw + cw * .6, top + 22, 4, 5); g.globalAlpha = 1; });
     if (phase !== 'boom') {
       const k = 1 - Math.exp(-e / 4), gx = W * .16, gy = Ht - 62;
       px = gx + (W * .8 - gx) * k; py = gy - (gy - Ht * .5) * k ** 1.300;
@@ -520,13 +520,14 @@ GAMES.roulette = { name: 'Roulette', mount(C, T) {
   return { turn() { if (busy) return; bets = {}; order = []; prev = null; chips(); }, off() { alive = false; w3?.off(); try { speechSynthesis.cancel(); } catch {} table.classList.remove('rl'); T.classList.remove('felt', 'live'); } };
 } };
 
+const cardEl = (r, s, x = '') => { const q = ['♠', '♥', '♣', '♦'][s] + '\uFE0E', ix = c => el('i', { className: c }, r, el('u', {}, q)); return el('div', { className: 'card' + (s % 2 ? ' red' : '') + x }, ix('a'), el('span', {}, q), ix('z')); };
 GAMES.blackjack = { name: 'Blackjack', mount(C, T) {
   let r = null, bank = [], hand = [], hide = false, msg = ''; const B = betBox(), box = el('div', { style: 'display:grid;gap:12px' }), W = el('div', { className: 'bj' }); C.append(B, box, el('div', { className: 'note' }, 'Die Bank zieht bis 17. Blackjack zahlt 3 zu 2.')); T.append(W);
   const N = { 1: 'A', 11: 'B', 12: 'D', 13: 'K' }, card = () => { const c = { r: 1 + ri(13), s: ri(4) }; sound('tick'); return c; };
-  const nodes = new WeakMap(), face = c => { if (!nodes.has(c)) nodes.set(c, el('div', { className: 'card' + (c.s % 2 ? ' red' : '') }, N[c.r] || c.r, el('span', {}, ['♠', '♥', '♣', '♦'][c.s] + '\uFE0E'))); return nodes.get(c); };
+  const nodes = new WeakMap(), face = c => { if (!nodes.has(c)) nodes.set(c, cardEl(N[c.r] || c.r, c.s)); return nodes.get(c); };
   const back = el('div', { className: 'card back', 'aria-label': 'verdeckte Karte' });
   const side = (t, h, hd) => { const w = el('div', { className: 'cards' }); h.forEach((c, i) => w.append(hd && i ? back : face(c))); return el('div', { className: 'hand' }, el('p', {}, t + ' ', el('b', {}, h.length ? bjVal(hd ? h.slice(0, 1) : h) : '')), w); };
-  const draw = () => { W.querySelectorAll('.card').forEach(c => c.classList.add('old')); W.replaceChildren(side('Bank', bank, hide), el('div', { className: 'result ' + (msg[1] || ''), style: 'font-size:26px;min-height:30px' }, msg[0] || ''), side(r ? r.p.name : cur()?.name || '', hand)); };
+  const draw = () => { W.querySelectorAll('.card').forEach(c => c.classList.add('old')); W.replaceChildren(el('div', { className: 'arc', innerHTML: '<svg viewBox="0 0 700 120"><path id="arcp" d="M40 12Q350 128 660 12" fill="none"/><text><textPath href="#arcp" startOffset="50%" text-anchor="middle">Blackjack zahlt 3 zu 2</textPath></text></svg>' }), side('Bank', bank, hide), el('div', { className: 'result ' + (msg[1] || ''), style: 'font-size:26px;min-height:30px' }, msg[0] || ''), side(r ? r.p.name : cur()?.name || '', hand)); };
   function btns() {
     B.lock(!!r);
     if (!r) return box.replaceChildren(go('Karten geben', deal));
@@ -547,14 +548,20 @@ GAMES.blackjack = { name: 'Blackjack', mount(C, T) {
 } };
 
 GAMES.slot = { name: 'Slot', mount(C, T) {
-  let busy = false; const B = betBox(), rs = [4, 4, 4].map(i => el('div', { className: 'reel' }, el('span', {}, REEL[i][0]))), out = el('div', { className: 'result' });
-  T.append(el('div', { className: 'reels' }, ...rs), out);
+  let busy = false; const B = betBox(), sym = i => el('span', {}, REEL[i][0]), strips = [0, 1, 2].map(() => el('div', { className: 'strip' }, sym(ri(5)), sym(4), sym(ri(5)))), wins = strips.map(s => el('div', { className: 'reel' }, s));
+  const disp = el('div', { className: 'disp', role: 'status' }, 'Viel Glück'), lamps = el('div', { className: 'lamps' }, ...Array.from({ length: 15 }, () => el('i'))), cab = el('div', { className: 'cab' }, lamps, el('div', { className: 'reels' }, ...wins, el('div', { className: 'line' })), disp);
+  T.append(cab, el('div', { className: 'pays' }, ...REEL.map(r => el('div', {}, el('span', {}, r[0] + r[0] + r[0]), el('b', {}, r[2] + '×'))).reverse()));
   C.append(B, go('Drehen', async () => {
-    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; out.textContent = '';
-    const r = [slotPick(), slotPick(), slotPick()]; rs.forEach(x => x.classList.add('spin')); const iv = setInterval(() => { rs.forEach(x => { if (x.classList.contains('spin')) x.firstChild.textContent = REEL[ri(5)][0]; }); sound('tick'); }, 90);
-    for (let i = 0; i < 3; i++) { await wait(i === 2 && r[0] === r[1] ? 1200 : 480); rs[i].classList.remove('spin'); rs[i].firstChild.textContent = REEL[r[i]][0]; sound('pop'); }
-    clearInterval(iv); const m = slotMult(r); locks--; settle(p, 'Slot', bet, bet * m); out.className = 'result ' + (m > 1 ? 'win' : m ? '' : 'lose'); out.style.fontSize = '30px'; out.textContent = m > 1 ? `+${fmt(bet * m - bet)}` : m ? 'Einsatz zurück' : 'Nichts'; busy = false;
-  }), field('Drei gleiche', el('div', { className: 'pays' }, ...REEL.map(r => el('div', { className: 'kv' }, el('span', {}, r[0] + r[0] + r[0]), el('b', {}, r[2] + '×'))).reverse())), el('div', { className: 'note' }, 'Zwei gleiche: Einsatz zurück. Zwei 🎆 zahlen doppelt.'));
+    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; disp.textContent = 'Dreht'; cab.className = 'cab spin';
+    const r = [slotPick(), slotPick(), slotPick()], near = r[0] === r[1];
+    await Promise.all(strips.map(async (s, i) => {
+      const n = 22 + i * 10 + (i === 2 && near ? 22 : 0), old = [...s.children].slice(0, 3), D = calm ? 200 : 900 + i * 480 + (i === 2 && near ? 1300 : 0);
+      s.replaceChildren(sym(slotPick()), sym(r[i]), sym(slotPick()), ...Array.from({ length: n }, () => sym(slotPick())), ...old); const h = s.firstChild.offsetHeight;
+      const a = s.animate([{ transform: `translateY(${-(n + 3) * h}px)` }, { transform: `translateY(${h * .22}px)`, offset: .93 }, { transform: 'none' }], { duration: D, easing: 'cubic-bezier(.25,.5,.35,1)' });
+      const iv = setInterval(() => sound('tick'), 95); if (i === 2 && near) wins[2].classList.add('near'); await a.finished.catch(() => {}); clearInterval(iv); wins[i].classList.remove('near'); while (s.children.length > 3) s.lastChild.remove(); clack(); tone(180, 0, .1, 'square', .08);
+    }));
+    const m = slotMult(r); cab.className = 'cab' + (m > 1 ? ' won' : ''); locks--; busy = false; settle(p, 'Slot', bet, bet * m); disp.textContent = m > 1 ? `Gewinn ${eur(bet * m)}` : m ? 'Einsatz zurück' : 'Kein Gewinn';
+  }), el('div', { className: 'note' }, 'Es zählt die mittlere Reihe. Zwei gleiche: Einsatz zurück. Zwei 🎆 zahlen doppelt.'));
   return { off() {} };
 } };
 
@@ -584,7 +591,7 @@ function liveRocket(t) {
 /* ---------- Tisch: Login und Live-Verbindung ---------- */
 let net = null, netLib = null, sid = Math.random().toString(36).slice(2), switching = false, lastSent = '', putT, wantRemote = null;
 const here = q => q.id === S.on?.id || Date.now() - (q.at || 0) < 50000;
-const lib = () => netLib ??= import('./net.js?6');
+const lib = () => netLib ??= import('./net.js?7');
 function sync(force) {
   if (!net || !S.on || !S.players[0]) return; const p = S.players[0], j = JSON.stringify([p.bal, p.loan, S.game]);
   if (j === lastSent && !force) return; if (j !== lastSent) { S.on.v = (S.on.v || 0) + 1; lastSent = j; try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} }
@@ -601,13 +608,13 @@ function onState(id, o) {
 }
 let repT, repBuf = null;
 function report(n, g, d, m) {
-  if (!net || !S.on || !d) return; if (!repBuf || Math.abs(d) > Math.abs(repBuf.d)) repBuf = { t: 'r', n, g, d, m };
+  if (!net || !S.on || !d) return; if (!repBuf || Math.abs(d) > Math.abs(repBuf.d)) repBuf = { t: 'r', n, g, d, m, b: m ? Math.round(d / (m - 1)) || 0 : -d };
   repT ??= setTimeout(() => { net?.send({ ...repBuf, from: S.on?.id }); repBuf = null; repT = null; }, 700);
 }
 const emit = o => net && S.on && net.send({ ...o, from: S.on.id, n: S.players[0].name });
 function onEvent(e) {
   if (!S.on || e.from === S.on.id || typeof e.n !== 'string') return; e.n = e.n.slice(0, 14);
-  if (e.t === 'r' && Number.isFinite(e.d)) { logIt(e.n, String(e.g).slice(0, 14), e.d); if (e.d > 0 && e.m >= 3) { toast(`${e.n} holt ${eur(e.d)} bei ${String(e.g).slice(0, 14)}!`); if (e.m >= 15) fireworks(1500); } ui(); }
+  if (e.t === 'r' && Number.isFinite(e.d)) { logIt(e.n, String(e.g).slice(0, 14), e.d, Number.isFinite(e.b) ? e.b : null, Number.isFinite(e.m) ? e.m : null); if (e.d > 0 && e.m >= 3) { toast(`${e.n} holt ${eur(e.d)} bei ${String(e.g).slice(0, 14)}!`); if (e.m >= 15) fireworks(1500); } ui(); }
   if (e.t === 'emo') floatEmo(e.e, e.n);
   duel.event(e); game?.evt?.(e);
 }
@@ -734,10 +741,10 @@ GAMES.kamel = { name: 'Kamelrennen', mount(C, T) {
 } };
 
 GAMES.rad = { name: 'Glücksrad', mount(C, T) {
-  const SEG = [0, 1.5, 0, 0, 3, 0, 0, 2, 0, 1.5, 0, 0, 7, 0, 0, 1.5, 0, 3, 0, 0, 2, 0, 1.5, 0], N = SEG.length, A = 360 / N, COL = { 0: '#2c2054', 1.5: '#4be3ac', 2: '#7cc4ff', 3: '#ff7d9f', 7: '#ffc24b' };
-  const B = betBox(), cv = el('canvas', { width: 900, height: 900 }), g = cv.getContext('2d'), out = el('div', { className: 'result' }), w = el('div', { className: 'lucky' }, cv, el('span')); let busy = false, rot = 0;
-  g.translate(450, 450); SEG.forEach((m, i) => { const a = (i * A - 90) * Math.PI / 180, h = A * Math.PI / 360; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 438, a - h, a + h); g.fillStyle = COL[m]; g.fill(); g.strokeStyle = '#120b28'; g.lineWidth = 4; g.stroke(); g.save(); g.rotate(a); g.fillStyle = m ? '#140c2c' : '#8f82b8'; g.font = '800 38px Figtree,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(m ? String(m).replace('.', ',') + '×' : '0', 415, 0); g.restore(); });
-  g.beginPath(); g.arc(0, 0, 150, 0, 7); g.fillStyle = '#120b28'; g.fill(); g.lineWidth = 14; g.strokeStyle = '#ffc24b'; g.stroke(); T.append(w, out);
+  const SEG = [0, 1.5, 0, 0, 3, 0, 0, 2, 0, 1.5, 0, 0, 7, 0, 0, 1.5, 0, 3, 0, 0, 2, 0, 1.5, 0], N = SEG.length, A = 360 / N, COL = { 0: '#23262e', 1.5: '#1fa85a', 2: '#2f7fe0', 3: '#d81f3c', 7: '#f7b52c' };
+  const B = betBox(), cv = el('canvas', { width: 900, height: 900 }), g = cv.getContext('2d'), out = el('div', { className: 'result' }), w = el('div', { className: 'lucky' }, cv, ...Array.from({ length: 24 }, (_, i) => el('i', { style: `transform:rotate(${i * 15}deg)` })), el('span')); let busy = false, rot = 0;
+  g.translate(450, 450); SEG.forEach((m, i) => { const a = (i * A - 90) * Math.PI / 180, h = A * Math.PI / 360; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 438, a - h, a + h); g.fillStyle = COL[m]; g.fill(); g.strokeStyle = '#d9a441'; g.lineWidth = 3; g.stroke(); g.save(); g.rotate(a); g.fillStyle = m ? m === 7 ? '#2a1800' : '#fff' : '#7d8596'; g.font = '800 46px "Barlow Condensed",Figtree,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(m ? String(m).replace('.', ',') + '×' : '0', 415, 0); g.restore(); });
+  g.beginPath(); g.arc(0, 0, 105, 0, 7); { const q = g.createRadialGradient(-35, -40, 8, 0, 0, 110); q.addColorStop(0, '#fff3c4'); q.addColorStop(.4, '#e3aa3d'); q.addColorStop(1, '#8a5a12'); g.fillStyle = q; } g.fill(); g.lineWidth = 14; g.strokeStyle = '#ffc24b'; g.stroke(); T.append(w, out);
   C.append(B, go('Rad drehen', async () => {
     if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; out.textContent = ''; const i = ri(N), r0 = rot, r1 = Math.ceil(rot / 360) * 360 + 360 * 5 - i * A + (rnd() - .5) * A * .8, D = calm ? 400 : 5200, t0 = performance.now(); let q = 0;
     await new Promise(ok => (function f() { const k = Math.min(1, (performance.now() - t0) / D); rot = r0 + (r1 - r0) * (1 - (1 - k) ** 3.2); cv.style.transform = `rotate(${rot}deg)`; const s = Math.floor(rot / A + .5); if (s !== q) { q = s; sound('tick'); } k < 1 ? requestAnimationFrame(f) : ok(); })());
@@ -762,7 +769,7 @@ GAMES.turm = { name: 'Turm', mount(C, T) {
 } };
 
 GAMES.hilo = { name: 'Hi-Lo', mount(C, T) {
-  const N = { 1: 'A', 11: 'B', 12: 'D', 13: 'K' }, B = betBox(), draw = () => ({ r: 1 + ri(13), s: ri(4) }), face = c => el('div', { className: 'card bigc' + (c.s % 2 ? ' red' : '') }, N[c.r] || c.r, el('span', {}, ['♠', '♥', '♣', '♦'][c.s] + '\uFE0E')); let c = draw(), run = null, past = [];
+  const N = { 1: 'A', 11: 'B', 12: 'D', 13: 'K' }, B = betBox(), draw = () => ({ r: 1 + ri(13), s: ri(4) }), face = c => cardEl(N[c.r] || c.r, c.s, ' bigc'); let c = draw(), run = null, past = [];
   const pile = el('div'), hist = el('div', { className: 'mini' }), hi = el('button', { className: 'btn out big', onclick: () => guess(1) }), lo = el('button', { className: 'btn big pk', onclick: () => guess(-1) }), btn = go('Starten', act), kv = el('div', { className: 'kv' });
   T.append(pile, hist); C.append(B, btn, hi, lo, kv, el('div', { className: 'note' }, 'Ass ist die niedrigste Karte, König die höchste. Gleich zählt als richtig.'));
   const pr = d => (d > 0 ? 14 - c.r : c.r) / 13;
@@ -776,12 +783,27 @@ GAMES.hilo = { name: 'Hi-Lo', mount(C, T) {
 /* ---------- Navigation ---------- */
 let game;
 function show(id) {
-  if (!GAMES[id] || id === 'duell' && !online()) id = 'rakete';
-  if (game) game.off(); S.game = id; $('#ctrl').replaceChildren(); $('#stage').replaceChildren();
+  if (id !== 'lobby' && (!GAMES[id] || !allowed(id))) id = 'lobby';
+  if (game) game.off(); game = null; S.game = id; document.body.dataset.game = id; $('#lobby').hidden = id !== 'lobby'; $('#room').hidden = id === 'lobby'; $('.table').classList.remove('showrules'); $('#rules').setAttribute('aria-pressed', false);
+  if (id === 'lobby') { $('#ctrl').replaceChildren(); $('#stage').replaceChildren(); navs(); return ui(); } $('#ctrl').replaceChildren(); $('#stage').replaceChildren();
   game = GAMES[id].mount($('#ctrl'), $('#stage')); navs(); ui();
 }
-const ORDER = ['rakete', 'roulette', 'kamel', 'duell', 'blackjack', 'slot', 'rad', 'minen', 'turm', 'hilo', 'plinko', 'wuerfel'];
-const navs = () => { $('#nav').replaceChildren(...ORDER.filter(k => k !== 'duell' || online()).map(k => [k, GAMES[k]]).map(([k, v]) => { const b = el('button', { onclick() { if (k !== S.game && !locked()) show(k); } }, v.name); b.setAttribute('aria-current', k === S.game); return b; })); const a = $('#nav [aria-current=true]'), n = $('#nav'); if (a) n.scrollLeft = a.offsetLeft - n.clientWidth / 2 + a.offsetWidth / 2; };
-$('.logo').onclick = e => { e.preventDefault(); if (!locked()) show('rakete'); };
+const GROUPS = [['Live am Tisch', ['rakete', 'kamel', 'duell']], ['Tischspiele', ['roulette', 'blackjack', 'hilo']], ['Slots und Räder', ['slot', 'rad', 'plinko']], ['Sofortspiele', ['minen', 'turm', 'wuerfel']]];
+const allowed = k => k !== 'duell' || online(), open1 = k => { if (k === S.game) return; if (k === 'duell' && !online()) return toast('Für Duelle muss jeder eingeloggt sein.'); if (!locked()) { show(k); scrollTo(0, 0); } };
+const navs = () => { $('#nav').replaceChildren(navBtn('lobby', 'Lobby'), ...GROUPS.flatMap(([t, ks]) => [el('h3', {}, t), ...ks.map(k => navBtn(k, GAMES[k].name))])); $('#gname').textContent = GAMES[S.game]?.name || ''; };
+function navBtn(k, t) { const b = el('button', { onclick: () => open1(k) }, k === 'lobby' ? el('span', { className: 'home', innerHTML: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>' }) : el('img', { src: `img/${k}.webp`, alt: '' }), t); b.setAttribute('aria-current', k === S.game); return b; }
+function lobbyInit() {
+  $('#rows').replaceChildren(...GROUPS.map(([t, ks]) => el('section', {}, el('h2', {}, t), el('div', { className: 'tiles' }, ...ks.map(k => { const b = el('button', { className: 'tile', onclick: () => open1(k) }, el('img', { src: `img/${k}.webp`, alt: '', width: 480, height: 600 }), el('strong', {}, GAMES[k].name), el('span', { className: 'pl' })); b.dataset.k = k; return b; })))));
+}
+function lobbyLive() {
+  const at = {}; others.forEach(q => { if (here(q)) (at[q.game] ??= []).push(q.name); });
+  document.querySelectorAll('.tile').forEach(t => { const w = at[t.dataset.k] || []; t.lastChild.textContent = w.length ? w.length < 3 ? w.join(' und ') : `${w.length} am Spielen` : ''; });
+  const all = online() ? [...S.players, ...others.values()] : S.players, top = [...all].sort((a, b) => b.bal - b.loan - a.bal + a.loan)[0], win = S.log.filter(l => l.d > 0).sort((a, b) => b.d - a.d)[0];
+  $('#hLead').textContent = top ? `${top.name}, ${eur(top.bal)}` : '–'; $('#hWin').textContent = win ? `${win.n}, +${eur(win.d)}` : '–'; $('#hIn').textContent = online() ? all.filter(here).length : all.length;
+}
+$('#back').onclick = () => open1('lobby'); $('#hPlay').onclick = () => open1('rakete');
+$('#rules').onclick = () => { const o = $('.table').classList.toggle('showrules'); $('#rules').setAttribute('aria-pressed', o); };
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { const t = b.dataset.t; if (t === 'invite') return openPlayers(); if (t === 'lobby') return open1('lobby'); $('#rankBox').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); });
+$('.logo').onclick = e => { e.preventDefault(); open1('lobby'); };
 $('#rank').addEventListener('click', () => setTimeout(() => game?.refresh?.()));
-clock(); boot();
+lobbyInit(); clock(); boot();

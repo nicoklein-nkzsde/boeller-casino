@@ -4,38 +4,49 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#1a1236">
+<meta name="theme-color" content="#121418">
 <meta name="description" content="Silvester-Casino mit reinem Spielgeld.">
 <title>Böller Casino</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc24b'/%3E%3Cpath d='M16 5l2.6 7.6L26 10l-4.600 6L26 22l-7.400-2.600L16 27l-2.600-7.600L6 22l4.600-6L6 10l7.400 2.600z' fill='%231a1236'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?6">
+<link rel="stylesheet" href="style.css?7">
 </head>
 <body>
 <header class="top">
-  <a class="logo" href="#rakete" aria-label="Böller Casino">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l3.400 9.200L29 8l-6 8 6 8-9.600-3.200L16 30l-3.400-9.200L3 24l6-8-6-8 9.600 3.200z"/></svg>
-    <span>Böller</span>
-  </a>
-  <div class="clock"><span id="clockLabel">Noch</span> <b id="clock">00:00:00</b></div>
+  <a class="logo" href="#" aria-label="Böller Casino, zur Lobby"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l3.400 9.200L29 8l-6 8 6 8-9.600-3.200L16 30l-3.400-9.200L3 24l6-8-6-8 9.600 3.200z"/></svg><span>BÖLLER<em>Casino</em></span></a>
+  <div class="wallet"><span id="curName"></span><b id="bal">0 €</b></div>
   <div class="who">
-    <div class="bal"><b id="bal">0</b><span id="curName"></span></div>
-    <button class="btn quiet" id="openPlayers">Spieler</button>
+    <div class="clock"><span id="clockLabel"></span><b id="clock"></b></div>
+    <button class="btn go2" id="openPlayers">Spieler</button>
     <button class="btn quiet icon" id="mute" aria-label="Ton aus"></button>
   </div>
 </header>
-<nav class="games" id="nav" aria-label="Spiele"></nav>
+<div class="shell">
+<nav class="side" id="nav" aria-label="Spiele"></nav>
 <main>
-  <div class="turns" id="turns" role="group" aria-label="Wer ist dran?"></div>
-  <section class="table">
-    <div class="ctrl" id="ctrl"></div>
-    <div class="stage" id="stage"></div>
-  </section>
+  <div id="lobby">
+    <section class="hero">
+      <div><p id="hTitle">Bis Mitternacht</p><b id="hClock">00:00:00</b><button class="btn go" id="hPlay">Zur Live-Rakete</button></div>
+      <dl><div><dt>Am Tisch</dt><dd id="hIn">0</dd></div><div><dt>Führt gerade</dt><dd id="hLead">–</dd></div><div><dt>Letzter großer Gewinn</dt><dd id="hWin">–</dd></div></dl>
+    </section>
+    <div id="rows"></div>
+  </div>
+  <div id="room" hidden>
+    <div class="turns" id="turns" role="group" aria-label="Wer ist dran?"></div>
+    <section class="table">
+      <div class="ctrl" id="ctrl"></div>
+      <div class="stage" id="stage"></div>
+    </section>
+    <div class="gbar"><button id="back">Lobby</button><h1 id="gname"></h1><button id="rules" aria-pressed="false">Regeln</button></div>
+  </div>
   <section class="below">
-    <div><h2>Rangliste</h2><ol id="rank"></ol></div>
-    <div><h2>Letzte Runden</h2><ul id="log"></ul></div>
+    <div id="rankBox"><h2>Rangliste</h2><ol id="rank"></ol></div>
+    <div><h2>Letzte Runden</h2><div class="scroll"><table><thead><tr><th>Spiel</th><th>Spieler</th><th>Einsatz</th><th>Faktor</th><th>Ergebnis</th></tr></thead><tbody id="log"></tbody></table></div></div>
   </section>
+  <div id="react" hidden></div>
   <footer>Reines Spielgeld. Kein Einsatz, keine Auszahlung, kein Echtgeld.</footer>
 </main>
+</div>
+<div id="tabs" role="navigation" aria-label="Menü"><button data-t="lobby">Lobby</button><button data-t="rank">Rangliste</button><button data-t="invite">Tisch</button></div>
 <dialog id="players">
   <h2>Wer spielt mit?</h2>
   <p>Jeder startet mit 1.000 € Spielgeld.</p>
@@ -65,11 +76,10 @@
   <button class="btn quiet wide" id="tShare">Link teilen</button>
   <div class="dlgfoot"><button class="btn danger" id="tOut">Ausloggen</button><button class="btn go" id="tClose">Weiterspielen</button></div>
 </dialog>
-<div id="react" hidden></div>
 <div id="net" role="status" hidden>Verbindung weg, ich versuche es weiter.</div>
 <div id="toast" role="status"></div>
 <div id="win" aria-live="polite"><div id="winTitle"></div><div id="winAmt"></div><div id="winWho"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
-<script src="app.js?6"></script>
+<script src="app.js?7"></script>
 </body>
 </html>
