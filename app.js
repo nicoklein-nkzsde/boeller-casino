@@ -26,9 +26,10 @@ const KEY = 'boeller-casino';
 const fresh = () => ({ players: [], cur: null, log: [], hist: [], bet: 50, mute: false, year: new Date().getFullYear(), game: 'rakete' });
 let S = fresh();
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (S.on) localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} sync(); };
 const cur = () => S.players.find(p => p.id === S.cur);
 let locks = 0;
+const others = new Map(), online = () => !!S.on;
 const locked = () => { if (locks > 0) toast('Erst die laufende Runde beenden.'); return locks > 0; };
 
 function take(p, amt) {
@@ -37,11 +38,10 @@ function take(p, amt) {
   if (amt > p.bal) { toast(p.bal ? `${p.name} hat nur noch ${eur(p.bal)}.` : `${p.name} ist pleite. In der Rangliste gibt es Nachschub.`); return false; }
   p.bal -= amt; ui(); return true;
 }
+const logIt = (n, g, d) => { S.log.unshift({ n, g, d }); S.log.length = Math.min(S.log.length, 8); };
 function settle(p, game, bet, back) {
   back = Math.round(back);
-  p.bal += back;
-  S.log.unshift({ n: p.name, g: game, d: back - bet });
-  S.log.length = Math.min(S.log.length, 8);
+  p.bal += back; logIt(p.name, game, back - bet); report(p.name, game, back - bet, bet ? back / bet : 0);
   if (back > bet) celebrate(p, game, back - bet, back / bet); else if (back < bet) sound('lose');
   ui();
 }
@@ -55,19 +55,21 @@ function ui() {
   $('#bal').textContent = p ? eur(p.bal) : '0 €';
   $('#curName').textContent = p ? p.name + ', Spielgeld' : 'Kein Spieler';
   $('#turns').replaceChildren(...S.players.map(q => {
-    const b = el('button', { onclick() { if (q.id === S.cur || locked()) return; S.cur = q.id; ui(); game && game.turn && game.turn(); } },
+    const b = el('button', { onclick() { if (q.id === S.cur || !(game && game.free) && locked()) return; S.cur = q.id; ui(); game && game.turn && game.turn(); } },
       el('i', { style: `--c:${q.color}` }), q.name);
     b.setAttribute('aria-pressed', q.id === S.cur); return b;
   }));
-  $('#turns').style.display = S.players.length > 1 && S.game !== 'rakete' ? '' : 'none';
+  $('#turns').style.display = S.players.length > 1 && S.game !== 'rakete' && !online() ? '' : 'none';
   const net = q => q.bal - q.loan;
-  $('#rank').replaceChildren(...[...S.players].sort((a, b) => net(b) - net(a)).map(q => el('li', { className: 'rk' },
-    el('i', { style: `--c:${q.color}` }), el('span', {}, q.name),
+  $('#rank').replaceChildren(...(online() ? [...S.players, ...others.values()] : [...S.players]).sort((a, b) => net(b) - net(a)).map(q => el('li', { className: 'rk' + (online() && !here(q) ? ' away' : '') },
+    el('i', { style: `--c:${q.color}` }), el('span', {}, q.name + (online() && q.id === S.on.id ? ' (du)' : '')),
+    online() && here(q) && GAMES[q.game] && q.id !== S.on.id ? el('small', {}, GAMES[q.game].name) : null,
     q.loan ? el('small', {}, `${eur(q.loan)} geliehen`) : null,
-    q.bal < 10 && !locks ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 €.`); ui(); } }, '1.000 € leihen') : null,
+    q.bal < 10 && !locks && S.players.includes(q) ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 €.`); ui(); } }, '1.000 € leihen') : null,
     el('b', {}, eur(q.bal)))));
   $('#log').replaceChildren(...(S.log.length ? S.log.map(l => el('li', {}, el('span', {}, l.n), el('small', {}, l.g),
     el('b', { className: l.d > 0 ? 'win' : l.d < 0 ? 'lose' : '' }, (l.d > 0 ? '+' : '') + eur(l.d)))) : [el('li', { className: 'empty' }, 'Noch keine Runde gespielt.')]));
+  $('#openPlayers').textContent = online() ? 'Einladen' : 'Spieler'; $('#react').hidden = !online();
   $('#mute').innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>' + (S.mute ? '<path d="M17 9l5 6M22 9l-5 6"/>' : '<path d="M17 9a4 4 0 010 6M19.500 6.500a8 8 0 010 11"/>') + '</svg>';
   $('#mute').setAttribute('aria-label', S.mute ? 'Ton an' : 'Ton aus');
   save();
@@ -80,7 +82,7 @@ function renderPlayers() {
     el('button', { onclick() { S.players = S.players.filter(q => q !== p); if (S.cur === p.id) S.cur = S.players[0]?.id ?? null; renderPlayers(); ui(); } }, 'Entfernen'))));
   $('#closePlayers').disabled = !S.players.length;
 }
-function openPlayers() { if (locked()) return; renderPlayers(); disarm(); if (!$('#players').open) $('#players').showModal(); $('#addName').focus(); }
+function openPlayers() { if (locked()) return; if (online()) return openTable(); if (!S.players.length && S.mode !== 'lokal') return openLogin(); renderPlayers(); disarm(); if (!$('#players').open) $('#players').showModal(); $('#addName').focus(); }
 $('#openPlayers').onclick = openPlayers;
 function addPlayer() {
   const n = $('#addName').value.trim(); if (!n) return;
@@ -93,7 +95,7 @@ $('#addName').oninput = () => { $('#closePlayers').disabled = !S.players.length 
 $('#addForm').onsubmit = e => { e.preventDefault(); addPlayer(); $('#addName').focus(); };
 $('#closePlayers').onclick = () => { addPlayer(); $('#players').close(); };
 $('#players').addEventListener('cancel', e => { if (!S.players.length) e.preventDefault(); });
-$('#players').addEventListener('close', () => { if (!S.players.length) return openPlayers(); show(S.game); });
+$('#players').addEventListener('close', () => { if (switching) return; if (!S.players.length) return openPlayers(); show(S.game); });
 let armed = false;
 const disarm = () => { armed = false; $('#reset').textContent = 'Abend zurücksetzen'; };
 $('#reset').onclick = () => {
@@ -286,7 +288,28 @@ GAMES.rakete = { name: 'Rakete', mount(C, T) {
   const city = Array.from({ length: 26 }, () => [.05 + Math.random() * .13, Math.random()]);
   const hist = () => H.replaceChildren(...S.hist.slice(0, 7).map(m => el('span', { className: m >= 5 ? 'hi' : '' }, mx(m))));
   const multAt = t => Math.floor(Math.exp(.15 * (t - t0) / 1000) * 100) / 100;
+  const live = online(); let lk = null, queued = 0, paused = false, fl = [], stakeUI;
+  const crew = el('ul', { className: 'crew' });
+  const drawCrew = () => crew.replaceChildren(...fl.filter(f => f.k === lk).map(f => el('li', {}, el('span', {}, f.n), el('b', { className: f.m ? 'win' : f.dead ? 'lose' : '' }, f.m ? `raus bei ${mx(f.m)}` : f.dead ? 'verbrannt' : eur(f.bet)))));
+  function joinLive() { const p = cur(), bet = S.bet; if (!take(p, bet)) { queued = 0; return ctl(); } locks++; act = [{ p, bet, out: 0, k: lk }]; fl.push({ k: lk, n: p.name, bet, me: 1 }); emit({ t: 'rb', k: lk, b: bet }); clack(); drawCrew(); ctl(); }
+  function ctl() {
+    const r = act[0]; if (stakeUI.lock) stakeUI.lock(!!r || !!queued);
+    let b; if (r && phase === 'fly') { r.val = el('span', {}, ''); b = r.btn = el('button', { style: `--c:${r.p.color}`, onclick: () => out(r) }, el('span', {}, 'Raus!'), r.val); b = el('div', { className: 'cout bigout' }, b); }
+    else if (r) b = el('button', { className: 'btn quiet big', disabled: true }, `${eur(r.bet)} an Bord`);
+    else if (phase === 'idle' && !paused) b = go('Mitfliegen', joinLive);
+    else b = el('button', { className: 'btn big ' + (queued ? 'quiet' : 'go'), onclick() { queued = queued ? 0 : 1; ctl(); } }, queued ? 'Nächste Runde dabei, abbrechen' : 'Nächste Runde mitfliegen');
+    slot.replaceChildren(b);
+  }
+  const slot = el('div');
+  function tick() {
+    const R = liveRocket(now());
+    if (R.k !== lk) { if (act.length) { locks--; const r = act[0]; act = []; settle(r.p, 'Rakete', r.bet, 0); } lk = R.k; paused = !!R.pause; crash = R.c; phase = 'idle'; M.className = 'mult'; fl = fl.filter(f => f.k === lk); if (queued && !R.pause && R.phase === 'idle') { queued = 0; joinLive(); } else ctl(); drawCrew(); }
+    if (R.phase === 'idle') { const s = Math.ceil(R.left / 1000), t = R.pause ? 'Kurze Pause' : `Start in ${s} s`; if (sub.textContent !== t) { sub.textContent = t; if (s < 4) sound('tick'); } }
+    if (R.phase === 'fly' && phase === 'idle') { phase = 'fly'; t0 = performance.now() - R.e; sub.textContent = ''; ctl(); }
+    if (R.phase === 'boom' && phase !== 'boom') bang();
+  }
   function setup() {
+    if (live) { stakeUI ??= betBox(); return C.replaceChildren(stakeUI, slot, el('div', { className: 'note' }, 'Alle am Tisch fliegen in derselben Rakete. Vor dem Knall rausgehen.'), crew); }
     phase = 'idle';
     rows = S.players.map(p => {
       const old = rows.find(r => r.p === p);
@@ -315,19 +338,22 @@ GAMES.rakete = { name: 'Rakete', mount(C, T) {
   let act = [];
   function out(r) {
     if (phase !== 'fly' || r.out) return; const m = multAt(performance.now()); if (m >= crash) return;
-    r.out = m; r.btn.disabled = true; r.btn.classList.add('ok'); r.val.textContent = `+${fmt(r.bet * m - r.bet)} bei ${mx(m)}`; settle(r.p, 'Rakete', r.bet, r.bet * m);
+    r.out = m; if (live) { act = []; locks--; emit({ t: 'ro', k: lk, m }); const f = fl.find(x => x.me && x.k === lk); if (f) f.m = m; drawCrew(); }
+    r.btn.disabled = true; r.btn.classList.add('ok'); r.val.textContent = `+${fmt(r.bet * m - r.bet)} bei ${mx(m)}`; settle(r.p, 'Rakete', r.bet, r.bet * m); if (live) ctl();
   }
   const key = e => { if (e.target.matches('input') || e.repeat) return; if (e.key === ' ' && act.length === 1 && phase === 'fly') { e.preventDefault(); out(act[0]); } else if (act[+e.key - 1]) out(act[+e.key - 1]); };
   addEventListener('keydown', key);
   function bang() {
     phase = 'boom'; M.textContent = mx(crash); M.className = 'mult lose'; sub.textContent = 'Geplatzt';
     burst(sparks, px, py, 130, 330); boom();
-    act.filter(r => !r.out).forEach(r => { r.btn.disabled = true; r.val.textContent = `−${fmt(r.bet)}`; settle(r.p, 'Rakete', r.bet, 0); });
-    S.hist.unshift(crash); S.hist.length = Math.min(12, S.hist.length); hist(); act = [];
+    if (live) { fl.forEach(f => { if (f.k === lk && !f.m) f.dead = 1; }); drawCrew(); if (act.length) locks--; }
+    act.filter(r => !r.out).forEach(r => { if (r.btn) { r.btn.disabled = true; r.val.textContent = `−${fmt(r.bet)}`; } settle(r.p, 'Rakete', r.bet, 0); });
+    S.hist.unshift(crash); S.hist.length = Math.min(12, S.hist.length); hist(); act = []; if (live) return ctl();
     setTimeout(() => { locks--; ui(); if (alive) { setup(); sub.textContent = 'Nächste Runde. Einsätze setzen.'; } }, 2200);
   }
   function frame(t) {
     const dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t;
+    if (live) tick();
     g.fillStyle = '#120b28'; g.fillRect(0, 0, W, Ht);
     const m = phase === 'fly' ? multAt(performance.now()) : 1, e = phase === 'fly' ? (performance.now() - t0) / 1000 : 0;
     g.fillStyle = '#f5f1ff'; for (const [x, y, r] of stars) { g.globalAlpha = .25 + r * .3; g.fillRect(x * W, (y * Ht + e * 24 * r) % (Ht * .9), r * 1.5, r * 1.5); } g.globalAlpha = 1;
@@ -346,13 +372,13 @@ GAMES.rakete = { name: 'Rakete', mount(C, T) {
     }
     sparks = drawParts(g, sparks, dt);
     if (phase === 'fly') {
-      if (m >= crash) bang(); else { M.textContent = mx(m); act.forEach(r => { if (!r.out) r.val.textContent = 'Raus mit ' + fmt(r.bet * m); }); }
+      if (m >= crash) bang(); else { M.textContent = mx(m); act.forEach(r => { if (!r.out && r.val) r.val.textContent = (live ? '' : 'Raus mit ') + eur(r.bet * m); }); }
     } else if (phase === 'idle' && M.className === 'mult') M.textContent = '1,00×';
     raf = requestAnimationFrame(frame);
   }
   const rs = () => { [g, W, Ht] = canvasFit(cv); }; addEventListener('resize', rs);
   setup(); hist(); raf = requestAnimationFrame(frame);
-  return { refresh() { if (phase === 'idle') setup(); }, off() { alive = false; cancelAnimationFrame(raf); removeEventListener('resize', rs); removeEventListener('keydown', key); T.classList.remove('sky'); } };
+  return { refresh() { if (phase === 'idle' && !live) setup(); }, evt(e) { if (!live) return; if (e.t === 'rb' && Number.isInteger(e.b)) { fl.push({ k: e.k, n: e.n, bet: e.b }); drawCrew(); } if (e.t === 'ro' && Number.isFinite(e.m)) { const f = fl.find(x => x.n === e.n && x.k === e.k && !x.me); if (f) { f.m = e.m; f.dead = 0; } drawCrew(); } }, off() { alive = false; cancelAnimationFrame(raf); removeEventListener('resize', rs); removeEventListener('keydown', key); T.classList.remove('sky'); } };
 } };
 
 GAMES.minen = { name: 'Minen', mount(C, T) {
@@ -532,14 +558,230 @@ GAMES.slot = { name: 'Slot', mount(C, T) {
   return { off() {} };
 } };
 
+/* ---------- Gemeinsame Uhr und Zufall: alle Handys rechnen dieselbe Runde aus ---------- */
+let clockOff = 0;
+const now = () => Date.now() + clockOff;
+fetch('index.html', { method: 'HEAD', cache: 'no-store' }).then(r => { const d = Date.parse(r.headers.get('date')); if (d) { const o = d + 500 - Date.now(); if (Math.abs(o) > 2500) clockOff = o; } }).catch(() => {});
+function seeded(txt) {
+  let h = 1779033703 ^ txt.length; for (let i = 0; i < txt.length; i++) { h = Math.imul(h ^ txt.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+  let a = h >>> 0; const f = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let i = 0; i < 5; i++) f(); return f;
+}
+const roomKey = () => S.on ? S.on.room : 'lokal';
+const HOUR = 3600e3, WAITMS = 9000, REST = 3500; let lrc = null;
+function liveRocket(t) {
+  const h = Math.floor(t / HOUR) * HOUR, id = roomKey() + h;
+  if (!lrc || lrc.id !== id || t < lrc.s) lrc = { id, s: h, k: 0, c: 0 };
+  for (;;) {
+    if (!lrc.c) { const u = seeded(`${id}|rakete|${lrc.k}`)(); lrc.c = Math.max(1, Math.min(60, Math.floor(99 / (1 - u)) / 100)); lrc.d = Math.log(lrc.c) / .15 * 1000; }
+    const end = lrc.s + WAITMS + lrc.d + REST;
+    if (end > h + HOUR) return { k: id + 'p', phase: 'idle', c: 1, left: h + HOUR - t + WAITMS, pause: true };
+    if (t < end) { const e = t - lrc.s - WAITMS; return { k: `${id}|${lrc.k}`, c: lrc.c, phase: e < 0 ? 'idle' : e < lrc.d ? 'fly' : 'boom', e, left: -e }; }
+    lrc = { id, s: end, k: lrc.k + 1, c: 0 };
+  }
+}
+
+/* ---------- Tisch: Login und Live-Verbindung ---------- */
+let net = null, netLib = null, sid = Math.random().toString(36).slice(2), switching = false, lastSent = '', putT, wantRemote = null;
+const here = q => q.id === S.on?.id || Date.now() - (q.at || 0) < 50000;
+const lib = () => netLib ??= import('./net.js?6');
+function sync(force) {
+  if (!net || !S.on || !S.players[0]) return; const p = S.players[0], j = JSON.stringify([p.bal, p.loan, S.game]);
+  if (j === lastSent && !force) return; if (j !== lastSent) { S.on.v = (S.on.v || 0) + 1; lastSent = j; try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} }
+  clearTimeout(putT); putT = setTimeout(() => net && S.on && net.put(S.on.id, { id: p.id, name: p.name, color: p.color, bal: p.bal, loan: p.loan, game: S.game, v: S.on.v, year: S.year, sid, t: now() }), 350);
+}
+setInterval(() => { if (net && S.on && !document.hidden) sync(true); if (S.on) ui(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && net) { net.wake(); sync(true); } });
+function onState(id, o) {
+  if (!o || typeof o.name !== 'string' || !Number.isFinite(o.bal) || !Number.isFinite(o.loan)) return;
+  o = { ...o, id, name: o.name.slice(0, 14), color: COLORS.includes(o.color) ? o.color : COLORS[0], at: Math.min(Date.now(), Date.now() - (now() - o.t)) };
+  if (wantRemote && id === wantRemote.id) return wantRemote.got(o);
+  if (S.on && id === S.on.id) { if (o.sid !== sid && o.v > (S.on.v || 0) && !locks) { const p = S.players[0]; p.bal = o.bal; p.loan = o.loan; S.on.v = o.v; lastSent = JSON.stringify([p.bal, p.loan, S.game]); ui(); } return; }
+  others.set(id, o); if (S.on) ui();
+}
+let repT, repBuf = null;
+function report(n, g, d, m) {
+  if (!net || !S.on || !d) return; if (!repBuf || Math.abs(d) > Math.abs(repBuf.d)) repBuf = { t: 'r', n, g, d, m };
+  repT ??= setTimeout(() => { net?.send({ ...repBuf, from: S.on?.id }); repBuf = null; repT = null; }, 700);
+}
+const emit = o => net && S.on && net.send({ ...o, from: S.on.id, n: S.players[0].name });
+function onEvent(e) {
+  if (!S.on || e.from === S.on.id || typeof e.n !== 'string') return; e.n = e.n.slice(0, 14);
+  if (e.t === 'r' && Number.isFinite(e.d)) { logIt(e.n, String(e.g).slice(0, 14), e.d); if (e.d > 0 && e.m >= 3) { toast(`${e.n} holt ${eur(e.d)} bei ${String(e.g).slice(0, 14)}!`); if (e.m >= 15) fireworks(1500); } ui(); }
+  if (e.t === 'emo') floatEmo(e.e, e.n);
+  duel.event(e); game?.evt?.(e);
+}
+const EMO = ['🔥', '😂', '😭', '🤑', '🎆'];
+function floatEmo(x, n) { if (!EMO.includes(x)) return; const d = el('div', { className: 'emo', style: `left:${8 + Math.random() * 80}vw` }, x, el('b', {}, n)); document.body.append(d); sound('pop'); setTimeout(() => d.remove(), 3000); }
+let emoAt = 0;
+$('#react').append(...EMO.map(x => { const b = el('button', { onclick() { if (Date.now() - emoAt < 350) return; emoAt = Date.now(); floatEmo(x, S.players[0].name); emit({ t: 'emo', e: x }); } }, x); b.setAttribute('aria-label', 'Reaktion ' + x); return b; }));
+const setNet = up => { $('#net').hidden = !S.on || up; };
+const cleanRoom = v => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+const hashRoom = () => cleanRoom((location.hash.match(/tisch=([\w-]+)/i) || [])[1] || '');
+const newRoom = () => Array.from({ length: 10 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[ri(32)]).join('');
+function openLogin(room) {
+  room ||= hashRoom() || S.last?.room || ''; $('#lRoom').value = room; $('#lName').value = S.last?.name || ''; $('#lPin').value = ''; $('#lErr').textContent = '';
+  $('#lRoomWrap').hidden = !!hashRoom(); if (!$('#login').open) $('#login').showModal(); $(S.last?.name ? '#lPin' : '#lName').focus();
+}
+$('#login').addEventListener('cancel', e => { if (!S.players.length) e.preventDefault(); });
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); const name = $('#lName').value.trim(), pin = $('#lPin').value.trim(), err = t => { $('#lErr').textContent = t; $('#lGo').disabled = false; $('#lGo').textContent = 'Einloggen'; };
+  if (!name) return err('Gib deinen Namen ein.'); if (!/^\d{4}$/.test(pin)) return err('Die PIN braucht 4 Ziffern.');
+  let room = cleanRoom($('#lRoom').value); if (room && room.length < 6) return err('Der Tischcode ist zu kurz.'); room ||= newRoom();
+  $('#lGo').disabled = true; $('#lGo').textContent = 'Verbinde …'; $('#lErr').textContent = '';
+  try {
+    const L = await lib(), id = await L.accountId(room, name, pin); net?.close(); others.clear(); let hit = null, go; const found = new Promise(r => go = r);
+    wantRemote = { id, got(o) { if (!hit || o.v > hit.v) hit = o; setTimeout(go, 700); } };
+    net = await L.join(room, { state: onState, event: onEvent, status: setNet });
+    for (let i = 0; i < 45 && !net.online(); i++) await wait(200);
+    if (!net.online()) throw 0;
+    await Promise.race([found, wait(2600)]); wantRemote = null;
+    let c = null; try { c = JSON.parse(localStorage.getItem(KEY + ':' + id)); } catch {}
+    if (!hit && !c && [...others.values()].some(o => o.name.toLowerCase() === name.toLowerCase())) { net.close(); net = null; return err('Den Namen gibt es hier schon. Falsche PIN, oder nimm einen anderen Namen.'); }
+    if (!S.on) try { localStorage.setItem(KEY + ':lokal', JSON.stringify(S)); } catch {}
+    const used = [...others.values()].map(o => o.color), mute = S.mute, f = fresh();
+    if (c && c.on && (!hit || (c.on.v || 0) >= hit.v)) S = Object.assign(f, c);
+    else { S = Object.assign(f, { players: [hit ? { id, name: hit.name, bal: hit.bal, loan: hit.loan, color: hit.color } : { id, name, bal: START, loan: 0, color: COLORS.find(x => !used.includes(x)) || COLORS[ri(8)] }], cur: id }); if (hit?.year) S.year = hit.year; }
+    S.on = { room, id, v: Math.max(hit?.v || 0, c?.on?.v || 0) }; S.mode = 'online'; S.last = { room, name }; S.mute = mute; lastSent = '';
+    history.replaceState(null, '', location.pathname + location.search + '#tisch=' + room);
+    err(''); $('#login').close(); show(S.game); emit({ t: 'emo', e: '🎆' }); toast(hit || c ? `Willkommen zurück, ${name}.` : `Willkommen am Tisch, ${name}.`); if (![...others.values()].some(here)) openTable();
+  } catch (x) { wantRemote = null; net?.close(); net = null; if (S.on) resume(); err('Keine Verbindung zum Tisch. Prüf dein Internet und versuch es nochmal.'); }
+};
+async function resume() { try { const L = await lib(); net = await L.join(S.on.room, { state: onState, event: onEvent, status: setNet }); for (let i = 0; i < 60 && !net.online(); i++) await wait(250); await wait(1500); sync(true); } catch { setNet(false); } }
+$('#lLocal').onclick = () => { S.mode = 'lokal'; $('#login').close(); save(); openPlayers(); };
+$('#toLogin').onclick = () => { switching = true; $('#players').close(); setTimeout(() => { switching = false; openLogin(); }, 60); };
+const tableLink = () => location.origin + location.pathname + '#tisch=' + S.on.room;
+async function openTable() {
+  $('#tCode').textContent = S.on.room; $('#tWho').textContent = `Du bist als ${S.players[0].name} eingeloggt.`; if (!$('#tableDlg').open) $('#tableDlg').showModal();
+  $('#qr').innerHTML = (await lib()).qr(tableLink());
+}
+$('#tClose').onclick = () => $('#tableDlg').close();
+$('#tShare').onclick = async () => { const url = tableLink(); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Böller Casino', text: 'Komm an den Tisch, reines Spielgeld:', url }); else { await navigator.clipboard.writeText(url); $('#tShare').textContent = 'Link kopiert'; setTimeout(() => $('#tShare').textContent = 'Link teilen', 1800); } } catch {} };
+$('#tOut').onclick = () => {
+  const last = S.last; save(); clearTimeout(putT); net?.close(); net = null; others.clear(); let l = null; try { l = JSON.parse(localStorage.getItem(KEY + ':lokal')); } catch {}
+  S = Object.assign(fresh(), l || {}); delete S.on; S.last = last; S.mode = undefined; setNet(true); history.replaceState(null, '', location.pathname + location.search); $('#tableDlg').close(); show(S.game); openLogin(last?.room);
+};
+function boot() {
+  show(S.game); const h = hashRoom();
+  if (S.on && (!h || h === S.on.room)) { resume(); if (!h) history.replaceState(null, '', location.pathname + location.search + '#tisch=' + S.on.room); }
+  else if (h) openLogin(h); else if (!S.players.length) openLogin();
+}
+addEventListener('hashchange', () => { const h = hashRoom(); if (h && h !== S.on?.room && !locks) openLogin(h); });
+
+/* ---------- Duell-Logik (läuft auch im Hintergrund) ---------- */
+const duel = {
+  mine: null, open: new Map(), res: null,
+  create(amt) { const p = cur(); if (this.mine || !net?.online()) return toast('Gerade keine Verbindung.'); if (!take(p, amt)) return; locks++; this.mine = { d: Math.random().toString(36).slice(2), amt, p, role: 'a', t: Date.now() }; this.call(); this.draw(); },
+  call() { const m = this.mine; if (m?.role === 'a' && !m.done) { if (Date.now() - m.t > 90000) { this.cancel(); return toast('Keiner hat angenommen. Einsatz zurück.'); } emit({ t: 'duel', d: m.d, amt: m.amt }); setTimeout(() => this.mine === m && this.call(), 3000); } },
+  cancel() { const m = this.mine; if (!m || m.done) return; m.p.bal += m.amt; locks--; this.mine = null; emit({ t: 'dx', d: m.d }); ui(); this.draw(); },
+  accept(d) { const o = this.open.get(d), p = cur(); if (!o || this.mine) return; if (!take(p, o.amt)) return; locks++; const m = this.mine = { d, amt: o.amt, p, role: 'b', vs: o.n }; emit({ t: 'da', d }); this.draw(); setTimeout(() => { if (this.mine === m && !m.done) { m.p.bal += m.amt; locks--; this.mine = null; this.open.delete(d); ui(); this.draw(); toast('Zu spät, das Duell ist weg. Einsatz zurück.'); } }, 9000); },
+  event(e) {
+    const m = this.mine;
+    if (e.t === 'duel' && Number.isInteger(e.amt) && e.amt > 0) { if (!this.open.has(e.d)) { toast(`${e.n} fordert raus: ${eur(e.amt)}`); sound('pop'); } this.open.set(e.d, { amt: e.amt, n: e.n, t: Date.now() }); this.draw(); }
+    if (e.t === 'dx') { this.open.delete(e.d); this.draw(); }
+    if (e.t === 'da' && m?.role === 'a' && m.d === e.d && !m.done) { const win = ri(2) ? 'a' : 'b'; emit({ t: 'dk', d: m.d, to: e.from, win }); m.vs = e.n; this.flip(win); }
+    if (e.t === 'dk') { this.open.delete(e.d); if (m?.role === 'b' && m.d === e.d && !m.done) { if (e.to === S.on.id) this.flip(e.win); else { m.p.bal += m.amt; locks--; this.mine = null; ui(); toast('Jemand war schneller. Einsatz zurück.'); } } this.draw(); }
+  },
+  async flip(win) { const m = this.mine; m.done = true; m.won = win === m.role; this.draw(); for (let i = 0; i < 14; i++) setTimeout(() => sound('tick'), i * 170); await wait(2700); locks--; this.mine = null; this.res = { won: m.won, vs: m.vs, amt: m.amt }; settle(m.p, 'Duell', m.amt, m.won ? m.amt * 2 : 0); this.draw(); },
+  draw() { game?.duel?.(); }
+};
+setInterval(() => { let c = 0; for (const [k, o] of duel.open) if (Date.now() - o.t > 9500) { duel.open.delete(k); c = 1; } if (c) duel.draw(); }, 2000);
+
+GAMES.duell = { name: 'Duell', mount(C, T) {
+  const B = betBox(), box = el('div', { style: 'display:grid;gap:10px' }), coin = el('div', { className: 'coin' }, el('div', { className: 'heads' }, 'DU'), el('div', { className: 'tails' }, 'ER')), txt = el('div', { className: 'result', style: 'font-size:26px' }), list = el('div', { className: 'duels' }); let shown = null;
+  C.append(B, box, el('div', { className: 'note' }, 'Einer gegen einen, 50 zu 50. Der Gewinner bekommt beide Einsätze.')); T.append(coin, txt, list);
+  function draw() {
+    const m = duel.mine; B.lock(!!m);
+    box.replaceChildren(!m ? go('Runde herausfordern', () => { duel.res = null; duel.create(S.bet); }) : m.done ? '' : m.role === 'a' ? el('button', { className: 'btn quiet big', onclick: () => duel.cancel() }, 'Zurückziehen') : '');
+    if (m?.done && shown !== m) { shown = m; coin.lastChild.textContent = m.vs.slice(0, 7); coin.className = 'coin'; void coin.offsetWidth; coin.className = 'coin ' + (m.won ? 'fw' : 'fl'); }
+    txt.className = 'result ' + (!m && duel.res ? duel.res.won ? 'win' : 'lose' : '');
+    txt.textContent = m ? m.done ? `${m.p.name} gegen ${m.vs}` : m.role === 'a' ? 'Warte auf einen Gegner' : 'Nehme an …' : duel.res ? duel.res.won ? `Gegen ${duel.res.vs} gewonnen` : `${duel.res.vs} gewinnt` : 'Wer traut sich?';
+    list.replaceChildren(...[...duel.open].map(([d, o]) => el('div', {}, el('span', {}, `${o.n} setzt `, el('b', {}, eur(o.amt))), el('button', { className: 'btn out', disabled: !!m, onclick: () => { duel.res = null; duel.accept(d); } }, 'Annehmen'))));
+  }
+  draw(); return { duel: draw, off() {} };
+} };
+
+GAMES.kamel = { name: 'Kamelrennen', mount(C, T) {
+  const NAMES = ['Blitz', 'Wüstenwind', 'Knaller', 'Opa Kurt', 'Diva', 'Turbo'], CY = 38000, BET = 18000, RACE = 14000;
+  const B = betBox(), lanes = NAMES.map((n, i) => { const c = el('span', { className: 'camel' }, el('i', {}, '🐪')), who = el('small'), odd = el('b'), b = el('button', { className: 'lane', style: `--c:${COLORS[i]}`, onclick: () => put(i) }, el('span', { className: 'ln' }, el('u', {}, i + 1), n, odd), c, who); return { b, c, who, odd }; });
+  const head = el('div', { className: 'result', style: 'font-size:24px;min-height:32px' }), track = el('div', { className: 'racetrack' }, ...lanes.map(l => l.b)), kv = el('div', { className: 'kv' }), cn = el('button', { className: 'btn quiet', onclick: back }, 'Wetten zurücknehmen');
+  T.append(head, track); C.append(B, el('div', { className: 'note' }, 'Einsatz wählen und auf ein Kamel tippen. Alle am Tisch sehen dasselbe Rennen.'), kv, cn);
+  let R = null, bets = [], ext = [], done = false, raf, gait = 0;
+  function round(k) {
+    const f = seeded(`${roomKey()}|kamel|${k}`), w = NAMES.map(() => .35 + f() * 1.6), s = w.reduce((a, b) => a + b, 0), p = w.map(x => x / s);
+    let u = f(), win = 0; while (win < 5 && (u -= p[win]) > 0) win++;
+    return { k, win, odds: p.map(x => Math.floor(9.5 / x) / 10), run: NAMES.map((_, i) => ({ T: i === win ? 11.2 : 11.6 + f() * 1.5, a: [f() * .5 - .25, f() * .4 - .2, f() * .3 - .15] })) };
+  }
+  const pos = (r, t) => { const u = t / r.T; if (u >= 1) return 1; return u + r.a.reduce((s, a, j) => s + a * Math.sin(Math.PI * (j + 1) * 2 * u) / (Math.PI * (j + 1) * 2), 0); };
+  const names = () => lanes.forEach((l, i) => { const m = new Map(); for (const b of [...bets.map(b => ({ n: b.p.name, i: b.i, amt: b.amt })), ...ext]) if (b.i === i) m.set(b.n, (m.get(b.n) || 0) + b.amt); l.who.textContent = [...m].map(([n, a]) => `${n} ${eur(a)}`).join(', '); l.b.classList.toggle('on', bets.some(b => b.i === i)); });
+  const show2 = () => { kv.replaceChildren('Deine Wetten', el('b', {}, eur(bets.reduce((s, b) => s + b.amt, 0)))); names(); };
+  const open = () => now() % CY < BET - 300;
+  function put(i) { if (!open()) return toast('Das Rennen läuft schon. Gleich kommt das nächste.'); const p = cur(), amt = S.bet; if (!take(p, amt)) return; locks++; bets.push({ p, i, amt, k: R.k }); clack(); emit({ t: 'kb', k: R.k, i, amt }); show2(); }
+  function back() { if (!bets.length) return; if (!open()) return toast('Zu spät, sie laufen schon.'); bets.forEach(b => { b.p.bal += b.amt; locks--; }); bets = []; emit({ t: 'kx', k: R.k }); ui(); show2(); }
+  function pay() { const by = new Map(); for (const b of bets) { const o = by.get(b.p) || { bet: 0, back: 0 }; o.bet += b.amt; if (b.i === R.win) o.back += b.amt * R.odds[b.i]; by.set(b.p, o); locks--; } bets = []; for (const [p, o] of by) settle(p, 'Kamelrennen', o.bet, o.back); kv.replaceChildren('Deine Wetten', el('b', {}, eur(0))); }
+  function frame() {
+    const t = now(), k = Math.floor(t / CY), e = t - k * CY;
+    if (!R || R.k !== k) { if (R && bets.length) pay(); R = round(k); ext = ext.filter(x => x.k === k); done = false; lanes.forEach((l, i) => { l.odd.textContent = fx2(R.odds[i]).replace(/0$/, '') + '×'; l.b.classList.remove('winner'); }); show2(); }
+    const rt = (e - BET) / 1000, run = rt > 0;
+    lanes.forEach((l, i) => { const p = run ? pos(R.run[i], rt) : 0, mv = run && p < 1; l.c.style.left = `calc(${p * 100}% - ${p * 46}px)`; l.c.firstChild.style.transform = `scaleX(-1) translateY(${mv ? Math.abs(Math.sin(rt * 9 + i)) * -7 : 0}px) rotate(${mv ? Math.sin(rt * 9 + i) * 7 : 0}deg)`; });
+    if (run && rt < 11.2) { const g = Math.floor(rt * 5); if (g !== gait) { gait = g; noise(.05, 300 + g % 2 * 120, 2, .25, x => (1 - x) ** 4); } }
+    const fin = rt >= 11.2; if (fin && !done) { done = true; lanes[R.win].b.classList.add('winner'); setTimeout(() => R.k === k && pay(), 500); }
+    const tx = fin ? `${NAMES[R.win]} gewinnt!` : run ? 'Sie laufen!' : `Start in ${Math.ceil((BET - e) / 1000)} s`; if (head.textContent !== tx) { head.textContent = tx; cn.disabled = run; track.classList.toggle('run', run); if (!run && BET - e < 4000) sound('tick'); }
+    raf = requestAnimationFrame(frame);
+  }
+  frame();
+  return { free: true, evt(e) { if (e.t === 'kb' && e.i >= 0 && e.i < 6 && Number.isInteger(e.amt)) { ext.push({ k: e.k, i: e.i, amt: e.amt, n: e.n }); names(); } if (e.t === 'kx') { ext = ext.filter(x => x.n !== e.n); names(); } }, off() { cancelAnimationFrame(raf); } };
+} };
+
+GAMES.rad = { name: 'Glücksrad', mount(C, T) {
+  const SEG = [0, 1.5, 0, 0, 3, 0, 0, 2, 0, 1.5, 0, 0, 7, 0, 0, 1.5, 0, 3, 0, 0, 2, 0, 1.5, 0], N = SEG.length, A = 360 / N, COL = { 0: '#2c2054', 1.5: '#4be3ac', 2: '#7cc4ff', 3: '#ff7d9f', 7: '#ffc24b' };
+  const B = betBox(), cv = el('canvas', { width: 900, height: 900 }), g = cv.getContext('2d'), out = el('div', { className: 'result' }), w = el('div', { className: 'lucky' }, cv, el('span')); let busy = false, rot = 0;
+  g.translate(450, 450); SEG.forEach((m, i) => { const a = (i * A - 90) * Math.PI / 180, h = A * Math.PI / 360; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 438, a - h, a + h); g.fillStyle = COL[m]; g.fill(); g.strokeStyle = '#120b28'; g.lineWidth = 4; g.stroke(); g.save(); g.rotate(a); g.fillStyle = m ? '#140c2c' : '#8f82b8'; g.font = '800 38px Figtree,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(m ? String(m).replace('.', ',') + '×' : '0', 415, 0); g.restore(); });
+  g.beginPath(); g.arc(0, 0, 150, 0, 7); g.fillStyle = '#120b28'; g.fill(); g.lineWidth = 14; g.strokeStyle = '#ffc24b'; g.stroke(); T.append(w, out);
+  C.append(B, go('Rad drehen', async () => {
+    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return; busy = true; locks++; out.textContent = ''; const i = ri(N), r0 = rot, r1 = Math.ceil(rot / 360) * 360 + 360 * 5 - i * A + (rnd() - .5) * A * .8, D = calm ? 400 : 5200, t0 = performance.now(); let q = 0;
+    await new Promise(ok => (function f() { const k = Math.min(1, (performance.now() - t0) / D); rot = r0 + (r1 - r0) * (1 - (1 - k) ** 3.2); cv.style.transform = `rotate(${rot}deg)`; const s = Math.floor(rot / A + .5); if (s !== q) { q = s; sound('tick'); } k < 1 ? requestAnimationFrame(f) : ok(); })());
+    locks--; busy = false; out.className = 'result ' + (SEG[i] ? 'win' : 'lose'); out.textContent = SEG[i] ? mx(SEG[i]) : 'Nichts'; settle(p, 'Glücksrad', bet, bet * SEG[i]);
+  }), el('div', { className: 'note' }, 'Einmal gibt es die 7, dafür viele Nieten.')); return { off() {} };
+} };
+
+GAMES.turm = { name: 'Turm', mount(C, T) {
+  let w = 3, run = null; const FL = 8, B = betBox(), grid = el('div', { className: 'tower' }), lv = seg('Schwierigkeit', [[4, 'Leicht'], [3, 'Mittel'], [2, 'Schwer']], 3, v => { w = v; build(); }), btn = go('Klettern', act), mult = k => .99 * (w / (w - 1)) ** k; let rows = [];
+  T.append(grid); C.append(B, lv, btn, el('div', { className: 'note' }, 'Pro Etage ist ein Böller versteckt. Jede Etage erhöht den Gewinn.'));
+  function build() { rows = Array.from({ length: FL }, (_, f) => Array.from({ length: w }, (_, i) => { const b = el('button', { disabled: true, onclick: () => pick(f, i) }); b.setAttribute('aria-label', `Etage ${f + 1}, Feld ${i + 1}`); return b; })); grid.replaceChildren(...rows.map((r, f) => el('div', { style: `grid-template-columns:62px repeat(${w},1fr)` }, el('b', {}, mx(mult(f + 1))), ...r)).reverse()); }
+  function act() {
+    if (run) return run.k ? end(true) : toast('Erst mindestens eine Etage schaffen.'); const p = cur(), bet = S.bet; if (!take(p, bet)) return; locks++; build(); run = { p, bet, k: 0, b: Array.from({ length: FL }, () => ri(w)) }; B.lock(true); lv.lock(true); btn.className = 'btn out big'; btn.textContent = 'Etage 1 wählen'; btn.disabled = true; rows[0].forEach(x => { x.disabled = false; x.className = 'now'; });
+  }
+  function pick(f, i) {
+    if (!run || f !== run.k) return; rows[f].forEach(x => { x.disabled = true; x.className = ''; }); const x = rows[f][i];
+    if (run.b[f] === i) { x.className = 'boom'; x.innerHTML = BOMB; boom(); return end(false); }
+    x.className = 'star'; x.innerHTML = STAR; run.k++; tone(440 * 1.12 ** run.k, 0, .18); if (run.k === FL) return end(true); btn.disabled = false; btn.textContent = `${eur(run.bet * mult(run.k))} auszahlen`; rows[run.k].forEach(y => { y.disabled = false; y.className = 'now'; });
+  }
+  function end(won) { const r = run; run = null; locks--; rows.forEach((q, f) => q.forEach((x, i) => { x.disabled = true; if (x.className === 'now') x.className = ''; if (r.b[f] === i && !x.innerHTML) { x.innerHTML = BOMB; x.className = 'ghost'; } })); B.lock(false); lv.lock(false); btn.disabled = false; btn.className = 'btn go big'; btn.textContent = 'Klettern'; settle(r.p, 'Turm', r.bet, won ? r.bet * mult(r.k) : 0); }
+  build(); return { off() {} };
+} };
+
+GAMES.hilo = { name: 'Hi-Lo', mount(C, T) {
+  const N = { 1: 'A', 11: 'B', 12: 'D', 13: 'K' }, B = betBox(), draw = () => ({ r: 1 + ri(13), s: ri(4) }), face = c => el('div', { className: 'card bigc' + (c.s % 2 ? ' red' : '') }, N[c.r] || c.r, el('span', {}, ['♠', '♥', '♣', '♦'][c.s] + '\uFE0E')); let c = draw(), run = null, past = [];
+  const pile = el('div'), hist = el('div', { className: 'mini' }), hi = el('button', { className: 'btn out big', onclick: () => guess(1) }), lo = el('button', { className: 'btn big pk', onclick: () => guess(-1) }), btn = go('Starten', act), kv = el('div', { className: 'kv' });
+  T.append(pile, hist); C.append(B, btn, hi, lo, kv, el('div', { className: 'note' }, 'Ass ist die niedrigste Karte, König die höchste. Gleich zählt als richtig.'));
+  const pr = d => (d > 0 ? 14 - c.r : c.r) / 13;
+  function ref() { pile.replaceChildren(face(c)); hist.replaceChildren(...past.slice(-9).map(x => el('span', { className: x.s % 2 ? 'red' : '' }, (N[x.r] || x.r) + ['♠', '♥', '♣', '♦'][x.s] + '\uFE0E'))); for (const [b, d, t] of [[hi, 1, 'Höher'], [lo, -1, 'Tiefer']]) { b.disabled = !run || pr(d) === 1; b.textContent = pr(d) === 1 ? `${t}, zu sicher` : `${t}, ${mx(.99 / pr(d))}`; } B.lock(!!run); btn.className = run ? 'btn quiet big' : 'btn go big'; btn.disabled = !!run && !run.k; btn.textContent = run ? run.k ? `${eur(run.bet * run.m)} auszahlen` : 'Höher oder tiefer?' : 'Starten'; kv.replaceChildren('Aktuell', el('b', {}, run ? mx(run.m) : '–')); }
+  function act() { if (run) return end(true); const p = cur(), bet = S.bet; if (!take(p, bet)) return; locks++; past = []; c = draw(); run = { p, bet, m: 1, k: 0 }; ref(); }
+  function guess(d) { if (!run) return; const q = pr(d), o = c; past.push(o); c = draw(); sound('tick'); if (d > 0 ? c.r >= o.r : c.r <= o.r) { run.m *= .99 / q; run.k++; tone(440 * 1.1 ** Math.min(20, run.k), 0, .18); ref(); } else { const r = run; run = null; locks--; ref(); settle(r.p, 'Hi-Lo', r.bet, 0); } }
+  function end() { const r = run; run = null; locks--; ref(); settle(r.p, 'Hi-Lo', r.bet, r.bet * r.m); }
+  ref(); return { off() {} };
+} };
+
 /* ---------- Navigation ---------- */
 let game;
 function show(id) {
-  if (!GAMES[id]) id = 'rakete';
+  if (!GAMES[id] || id === 'duell' && !online()) id = 'rakete';
   if (game) game.off(); S.game = id; $('#ctrl').replaceChildren(); $('#stage').replaceChildren();
   game = GAMES[id].mount($('#ctrl'), $('#stage')); navs(); ui();
 }
-const navs = () => $('#nav').replaceChildren(...Object.entries(GAMES).map(([k, v]) => { const b = el('button', { onclick() { if (k !== S.game && !locked()) show(k); } }, v.name); b.setAttribute('aria-current', k === S.game); return b; }));
+const ORDER = ['rakete', 'roulette', 'kamel', 'duell', 'blackjack', 'slot', 'rad', 'minen', 'turm', 'hilo', 'plinko', 'wuerfel'];
+const navs = () => { $('#nav').replaceChildren(...ORDER.filter(k => k !== 'duell' || online()).map(k => [k, GAMES[k]]).map(([k, v]) => { const b = el('button', { onclick() { if (k !== S.game && !locked()) show(k); } }, v.name); b.setAttribute('aria-current', k === S.game); return b; })); const a = $('#nav [aria-current=true]'), n = $('#nav'); if (a) n.scrollLeft = a.offsetLeft - n.clientWidth / 2 + a.offsetWidth / 2; };
 $('.logo').onclick = e => { e.preventDefault(); if (!locked()) show('rakete'); };
 $('#rank').addEventListener('click', () => setTimeout(() => game?.refresh?.()));
-clock(); show(S.game); if (!S.players.length) openPlayers();
+clock(); boot();

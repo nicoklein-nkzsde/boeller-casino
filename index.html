@@ -8,7 +8,7 @@
 <meta name="description" content="Silvester-Casino mit reinem Spielgeld.">
 <title>Böller Casino</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc24b'/%3E%3Cpath d='M16 5l2.6 7.6L26 10l-4.600 6L26 22l-7.400-2.600L16 27l-2.600-7.600L6 22l4.600-6L6 10l7.400 2.600z' fill='%231a1236'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?4">
+<link rel="stylesheet" href="style.css?6">
 </head>
 <body>
 <header class="top">
@@ -41,11 +41,35 @@
   <p>Jeder startet mit 1.000 € Spielgeld.</p>
   <form id="addForm"><input id="addName" maxlength="14" placeholder="Name" autocomplete="off" aria-label="Name"><button class="btn quiet">Hinzufügen</button></form>
   <ul id="plist"></ul>
+  <button class="btn quiet wide" id="toLogin" type="button">Lieber jeder am eigenen Handy</button>
   <div class="dlgfoot"><button class="btn danger" id="reset">Abend zurücksetzen</button><button class="btn go" id="closePlayers">Los geht’s</button></div>
 </dialog>
+<dialog id="login">
+  <h2>An den Tisch</h2>
+  <p>Jeder loggt sich am eigenen Handy ein. Start mit 1.000 € Spielgeld.</p>
+  <form id="loginForm" autocomplete="off">
+    <label for="lName">Name</label><input id="lName" maxlength="14" autocomplete="off">
+    <label for="lPin">PIN, 4 Ziffern</label><input id="lPin" class="pin4" inputmode="numeric" maxlength="4" autocomplete="off">
+    <small>Beim ersten Mal ausdenken, nicht deine echte Karten-PIN. Damit kommst du auf jedem Gerät wieder an dein Konto.</small>
+    <div id="lRoomWrap"><label for="lRoom">Tischcode</label><input id="lRoom" maxlength="16" autocomplete="off" autocapitalize="characters"><small>Leer lassen, um einen neuen Tisch aufzumachen.</small></div>
+    <div id="lErr" role="alert"></div>
+    <button class="btn go big" id="lGo">Einloggen</button>
+  </form>
+  <button class="btn plain" id="lLocal" type="button">Alle spielen an einem Gerät</button>
+</dialog>
+<dialog id="tableDlg">
+  <h2>Freunde einladen</h2>
+  <p id="tWho"></p>
+  <div id="qr"></div>
+  <div class="tcode">Tischcode <b id="tCode"></b></div>
+  <button class="btn quiet wide" id="tShare">Link teilen</button>
+  <div class="dlgfoot"><button class="btn danger" id="tOut">Ausloggen</button><button class="btn go" id="tClose">Weiterspielen</button></div>
+</dialog>
+<div id="react" hidden></div>
+<div id="net" role="status" hidden>Verbindung weg, ich versuche es weiter.</div>
 <div id="toast" role="status"></div>
 <div id="win" aria-live="polite"><div id="winTitle"></div><div id="winAmt"></div><div id="winWho"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
-<script src="app.js?4"></script>
+<script src="app.js?6"></script>
 </body>
 </html>
