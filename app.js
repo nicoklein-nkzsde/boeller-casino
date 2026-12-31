@@ -13,6 +13,7 @@ const el = (tag, props = {}, ...kids) => {
 const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const ri = n => Math.floor(rnd() * n);
 const fmt = n => Math.round(n).toLocaleString('de-DE');
+const eur = n => fmt(n) + '\u00a0€';
 const fx2 = n => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const mx = m => (m >= 100 ? fmt(m) : fx2(m)) + '×';
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -32,8 +33,8 @@ const locked = () => { if (locks > 0) toast('Erst die laufende Runde beenden.');
 
 function take(p, amt) {
   if (!p) { openPlayers(); return false; }
-  if (!(amt >= 1)) { toast('Mindestens 1 Funke Einsatz.'); return false; }
-  if (amt > p.bal) { toast(p.bal ? `${p.name} hat nur noch ${fmt(p.bal)} Funken.` : `${p.name} ist pleite. In der Rangliste gibt es Nachschub.`); return false; }
+  if (!(amt >= 1)) { toast('Mindestens 1 € Einsatz.'); return false; }
+  if (amt > p.bal) { toast(p.bal ? `${p.name} hat nur noch ${eur(p.bal)}.` : `${p.name} ist pleite. In der Rangliste gibt es Nachschub.`); return false; }
   p.bal -= amt; ui(); return true;
 }
 function settle(p, game, bet, back) {
@@ -41,8 +42,7 @@ function settle(p, game, bet, back) {
   p.bal += back;
   S.log.unshift({ n: p.name, g: game, d: back - bet });
   S.log.length = Math.min(S.log.length, 8);
-  if (back > bet) sound(back >= bet * 10 ? 'jackpot' : 'win'); else if (back < bet) sound('lose');
-  if (back >= bet * 10) fireworks(1800);
+  if (back > bet) celebrate(p, game, back - bet, back / bet); else if (back < bet) sound('lose');
   ui();
 }
 
@@ -52,8 +52,8 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 
 function ui() {
   const p = cur();
-  $('#bal').textContent = p ? fmt(p.bal) : '0';
-  $('#curName').textContent = p ? p.name : 'Kein Spieler';
+  $('#bal').textContent = p ? eur(p.bal) : '0 €';
+  $('#curName').textContent = p ? p.name + ', Spielgeld' : 'Kein Spieler';
   $('#turns').replaceChildren(...S.players.map(q => {
     const b = el('button', { onclick() { if (q.id === S.cur || locked()) return; S.cur = q.id; ui(); game && game.turn && game.turn(); } },
       el('i', { style: `--c:${q.color}` }), q.name);
@@ -63,11 +63,11 @@ function ui() {
   const net = q => q.bal - q.loan;
   $('#rank').replaceChildren(...[...S.players].sort((a, b) => net(b) - net(a)).map(q => el('li', { className: 'rk' },
     el('i', { style: `--c:${q.color}` }), el('span', {}, q.name),
-    q.loan ? el('small', {}, `${fmt(q.loan)} geliehen`) : null,
-    q.bal < 10 && !locks ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 Funken.`); ui(); } }, '1.000 leihen') : null,
-    el('b', {}, fmt(q.bal)))));
+    q.loan ? el('small', {}, `${eur(q.loan)} geliehen`) : null,
+    q.bal < 10 && !locks ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 €.`); ui(); } }, '1.000 € leihen') : null,
+    el('b', {}, eur(q.bal)))));
   $('#log').replaceChildren(...(S.log.length ? S.log.map(l => el('li', {}, el('span', {}, l.n), el('small', {}, l.g),
-    el('b', { className: l.d > 0 ? 'win' : l.d < 0 ? 'lose' : '' }, (l.d > 0 ? '+' : '') + fmt(l.d)))) : [el('li', { className: 'empty' }, 'Noch keine Runde gespielt.')]));
+    el('b', { className: l.d > 0 ? 'win' : l.d < 0 ? 'lose' : '' }, (l.d > 0 ? '+' : '') + eur(l.d)))) : [el('li', { className: 'empty' }, 'Noch keine Runde gespielt.')]));
   $('#mute').innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>' + (S.mute ? '<path d="M17 9l5 6M22 9l-5 6"/>' : '<path d="M17 9a4 4 0 010 6M19.500 6.500a8 8 0 010 11"/>') + '</svg>';
   $('#mute').setAttribute('aria-label', S.mute ? 'Ton an' : 'Ton aus');
   save();
@@ -98,7 +98,7 @@ let armed = false;
 const disarm = () => { armed = false; $('#reset').textContent = 'Abend zurücksetzen'; };
 $('#reset').onclick = () => {
   if (!armed) { armed = true; $('#reset').textContent = 'Wirklich alles auf Anfang?'; return; }
-  S.players.forEach(p => { p.bal = START; p.loan = 0; }); S.log = []; S.hist = []; disarm(); ui(); toast('Alle starten wieder mit 1.000 Funken.');
+  S.players.forEach(p => { p.bal = START; p.loan = 0; }); S.log = []; S.hist = []; disarm(); ui(); toast('Alle starten wieder mit 1.000 €.');
 };
 
 /* Ton */
@@ -122,6 +122,16 @@ function boom() {
     s.buffer = b; s.connect(f).connect(g).connect(ac.destination); s.start();
   } catch {}
 }
+function noise(d, freq, q, vol, env) {
+  if (S.mute) return;
+  try {
+    ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
+    const len = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, len, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < len; i++) a[i] = (Math.random() * 2 - 1) * env(i / len);
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol; s.buffer = b; s.connect(f).connect(g).connect(ac.destination); s.start(); return f;
+  } catch {}
+}
+const clack = (v = 1) => noise(.05, 2600, 3, .9 * v, x => (1 - x) ** 6);
+const rolling = d => { const f = noise(d, 1100, 1.2, .16, x => Math.min(1, x * 12) * (1 - x) ** .5 * (.7 + .3 * Math.sin(x * x * -160 + x * 330))); if (f) f.frequency.linearRampToValueAtTime(420, ac.currentTime + d); };
 function sound(k) {
   if (k === 'win') [523, 659, 784].forEach((f, i) => tone(f, i * .07));
   if (k === 'jackpot') [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, i * .08, .25));
@@ -153,16 +163,65 @@ function fireworks(ms) {
     if (fxc.width !== innerWidth) fxc.width = innerWidth; if (fxc.height !== innerHeight) fxc.height = innerHeight;
     fg.clearRect(0, 0, innerWidth, innerHeight);
     if (t < fxEnd && t > nextB) { nextB = t + 260; burst(parts, innerWidth * (.1 + .8 * Math.random()), innerHeight * (.1 + .4 * Math.random()), 90, 420); boom(); }
-    parts = drawParts(fg, parts, dt);
-    if (t < fxEnd || parts.length) requestAnimationFrame(f); else { fg.clearRect(0, 0, innerWidth, innerHeight); fxOn = false; }
+    parts = drawParts(fg, parts, dt); drawCoins(fg, dt);
+    if (t < fxEnd || parts.length || coins.length) requestAnimationFrame(f); else { fg.clearRect(0, 0, innerWidth, innerHeight); fxOn = false; }
   })(last);
+}
+
+/* ---------- Gewinn-Eskalation ---------- */
+const TIERS = [
+  { min: 0, t: ['Gewonnen!', 'Läuft!', 'Stark!'], ms: 1500, coins: 45 },
+  { min: 2, t: ['BÄÄÄM!', 'Ja Mann!', 'Sauber!'], ms: 2300, coins: 120 },
+  { min: 5, t: ['RIESENGEWINN!', 'Absoluter Wahnsinn!', 'Was geht ab!'], ms: 3400, coins: 260 },
+  { min: 15, t: ['JACKPOT!!!', 'KOMPLETTE ESKALATION!!!'], ms: 5200, coins: 520 }];
+let coins = [], winT, winRaf;
+function rain(n, ms) {
+  if (calm) n = Math.min(n, 20);
+  for (let i = 0; i < n; i++) coins.push({ x: Math.random() * innerWidth, y: -30 - Math.random() * innerHeight * ms / 1300, vx: (Math.random() - .5) * 90, vy: 260 + Math.random() * 260, r: 9 + Math.random() * 13, a: Math.random() * 6, w: 5 + Math.random() * 9 });
+}
+function fountain(n) {
+  if (calm) return;
+  for (let i = 0; i < n; i++) { const l = i % 2; coins.push({ x: l ? -10 : innerWidth + 10, y: innerHeight, vx: (l ? 1 : -1) * (180 + Math.random() * innerWidth * .55), vy: -500 - Math.random() * innerHeight * .8, r: 9 + Math.random() * 11, a: Math.random() * 6, w: 5 + Math.random() * 9 }); }
+}
+function drawCoins(g, dt) {
+  for (const c of coins) {
+    c.vy += 620 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.a += c.w * dt; if (c.y < -40) continue;
+    const k = Math.cos(c.a), w = Math.max(.12, Math.abs(k)); g.save(); g.translate(c.x, c.y); g.scale(w, 1);
+    g.fillStyle = k > 0 ? '#ffc93d' : '#d9921a'; g.beginPath(); g.arc(0, 0, c.r, 0, 7); g.fill(); g.lineWidth = c.r * .16; g.strokeStyle = '#a5650a'; g.stroke();
+    if (w > .35) { g.fillStyle = '#8a5204'; g.font = `800 ${c.r * 1.25}px Figtree,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('€', 0, c.r * .06); }
+    g.restore();
+  }
+  coins = coins.filter(c => c.y < innerHeight + 40);
+}
+function fanfare(l) {
+  const ch = [[523, 659, 784], [587, 740, 880], [659, 831, 988], [784, 988, 1175, 1568]];
+  const up = [523, 659, 784, 1047, 1319, 1568, 2093];
+  up.slice(0, 4 + l).forEach((f, i) => { tone(f, i * .055, .16, 'square', .06); tone(f * 1.005, i * .055, .2, 'sawtooth', .04); });
+  const s = .28 + l * .05; for (let i = 0; i <= l; i++) ch[i === l && l ? 3 : i].forEach(f => { tone(f, s + i * .2, i === l ? .9 : .2, 'sawtooth', .055); tone(f / 2, s + i * .2, i === l ? .9 : .2, 'triangle', .09); });
+  tone(65, s, .5, 'sine', .4);
+  for (let i = 0; i < 8 + l * 16; i++) { const t = .3 + Math.random() * (.6 + l * .9), f = 2400 + Math.random() * 2600; tone(f, t, .13, 'sine', .05); tone(f * 1.5, t + .02, .1, 'sine', .03); }
+  if (l) { boom(); noise(1.2 + l * .9, 1500, .6, .1 + l * .09, x => Math.min(1, x * 6) * (1 - x) * (.75 + .25 * Math.sin(x * 60))); }
+  if (l === 3) for (let i = 0; i < 14; i++) tone(i % 2 ? 1175 : 880, 1.2 + i * .13, .13, 'square', .06);
+}
+function celebrate(p, game, plus, m) {
+  let l = TIERS.length - 1; while (m < TIERS[l].min) l--;
+  if (game === 'Plinko' && m < 1.5) return sound('win');
+  const T = TIERS[l], box = $('#win'), amt = $('#winAmt'), title = T.t[ri(T.t.length)], t0 = performance.now(), up = Math.min(T.ms * .55, 1900);
+  fanfare(l); rain(T.coins, T.ms); if (l) fountain(30 * l); if (l > 1) fireworks(T.ms); else fireworks(0);
+  $('#winTitle').textContent = title; $('#winWho').textContent = `${p.name} räumt ab, ${mx(m)}`;
+  box.className = ''; void box.offsetWidth; box.className = `on t${l}` + (game === 'Rakete' ? ' low' : ''); box.style.setProperty('--c', p.color);
+  document.body.classList.remove('quake'); if (l && !calm) { void document.body.offsetWidth; document.body.classList.add('quake'); }
+  cancelAnimationFrame(winRaf); let tk = 0;
+  (function f() { const k = Math.min(1, (performance.now() - t0) / up); amt.textContent = '+' + eur(plus * (1 - (1 - k) ** 3)); const q = Math.floor(k * 22); if (q !== tk) { tk = q; tone(700 + q * 60, 0, .04, 'square', .035); } if (k < 1) winRaf = requestAnimationFrame(f); })();
+  clearTimeout(winT); winT = setTimeout(() => { box.className = ''; document.body.classList.remove('quake'); }, T.ms);
+  if (l > 1 && !S.mute) try { const u = new SpeechSynthesisUtterance(`${title.replace(/!+/g, '!')} ${p.name}!`); u.lang = 'de-DE'; u.pitch = 1.5; u.rate = 1.1; speechSynthesis.speak(u); } catch {}
 }
 
 /* Countdown */
 function clock() {
   const n = new Date(), y = n.getFullYear();
   if (y > S.year) {
-    S.year = y; S.players.forEach(p => p.bal += 1000); ui(); fireworks(20000); toast(`Frohes neues Jahr! 1.000 Funken für alle.`);
+    S.year = y; S.players.forEach(p => p.bal += 1000); ui(); fireworks(20000); toast(`Frohes neues Jahr! 1.000 € für alle.`);
   }
   if (n.getMonth() === 0 && n.getDate() === 1) { $('#clockLabel').textContent = 'Frohes neues Jahr'; $('#clock').textContent = y; return; }
   const s = Math.ceil((new Date(y + 1, 0, 1) - n) / 1000), d = Math.floor(s / 86400), pad = v => String(v).padStart(2, '0');
@@ -179,7 +238,7 @@ function betBox() {
   i.oninput = () => { S.bet = Math.max(0, Math.floor(+i.value) || 0); i.dispatchEvent(new Event('betchange')); };
   i.onblur = () => set(S.bet);
   const b = (t, f) => el('button', { onclick: () => set(f()) }, t);
-  const w = field('Einsatz in Funken', el('div', { className: 'bet' }, i, b('½', () => S.bet / 2), b('2×', () => Math.min(S.bet * 2, Math.max(1, cur()?.bal || 1))), b('Max', () => cur()?.bal || 1)));
+  const w = field('Einsatz in Euro', el('div', { className: 'bet' }, i, b('½', () => S.bet / 2), b('2×', () => Math.min(S.bet * 2, Math.max(1, cur()?.bal || 1))), b('Max', () => cur()?.bal || 1)));
   w.input = i; w.lock = on => w.querySelectorAll('input,button').forEach(x => x.disabled = on);
   return w;
 }
@@ -320,7 +379,6 @@ GAMES.minen = { name: 'Minen', mount(C, T) {
     const r = run; run = null; locks--;
     tiles.forEach((t, i) => { t.disabled = true; if (!t.className) { t.className = 'ghost'; t.innerHTML = r.bombs.has(i) ? BOMB : STAR; } });
     settle(r.p, 'Minen', r.bet, won ? r.bet * mineMult(r.m, r.k) : 0);
-    if (won) toast(`${r.p.name} gewinnt ${fmt(r.bet * mineMult(r.m, r.k) - r.bet)} Funken.`);
     B.lock(false); sel.disabled = false; btn.disabled = false; btn.className = 'btn go big'; btn.textContent = 'Feld aufbauen'; info();
   }
   return { off() {} };
@@ -372,39 +430,68 @@ GAMES.wuerfel = { name: 'Würfel', mount(C, T) {
 } };
 
 GAMES.roulette = { name: 'Roulette', mount(C, T) {
-  let bets = {}, busy = false, rot = 0, order = []; const B = betBox(), cv = el('canvas', { width: 460, height: 460 }), num = el('div', { className: 'num' }), g = cv.getContext('2d');
-  const board = el('div', { className: 'rboard' }), cells = {}, kv = el('div', { className: 'kv' });
-  const cell = (k, t, cls, st = '') => { cells[k] = el('button', { className: cls, style: st, onclick() { if (busy) return; const p = cur(); if (!p) return openPlayers(); if (S.bet < 1) return toast('Mindestens 1 Funke Einsatz.'); if (sum() + S.bet > p.bal) return toast(`${p.name} hat nur ${fmt(p.bal)} Funken.`); bets[k] = (bets[k] || 0) + S.bet; order.push([k, S.bet]); sound('pop'); chips(); } }, t); board.append(cells[k]); };
+  const VAL = [1, 5, 25, 100, 500, 1000], table = T.parentElement, small = innerWidth <= 860;
+  table.classList.add('rl'); T.classList.add('felt');
+  let bets = {}, prev = null, busy = false, order = [], chip = VAL.includes(S.chip) ? S.chip : 25, w3 = null, alive = true, rot = 0;
+  S.rh ??= [];
+  const colOf = n => !n ? 'g' : RED.has(n) ? 'r' : 'b', sum = () => Object.values(bets).reduce((a, b) => a + b, 0);
+  const wheel = el('div', { className: 'wheel3' }), call = el('div', { className: 'call', role: 'status' }), hist = el('div', { className: 'rhist' }), board = el('div', { className: 'rboard' }), cells = {};
+  const short = v => v >= 1000 ? String(Math.floor(v / 100) / 10).replace('.', ',') + 'k' : v;
+  const disc = v => el('span', { className: 'chip c' + [...VAL].reverse().find(x => x <= v) }, el('b', {}, short(v)));
+  const cell = (k, t, cls, st = '') => {
+    cells[k] = el('button', { className: cls, style: st, onclick() {
+      if (busy) return; const p = cur(); if (!p) return openPlayers();
+      if (sum() + chip > p.bal) return toast(`${p.name} hat nur ${eur(p.bal)}.`);
+      bets[k] = (bets[k] || 0) + chip; order.push([k, chip]); clack(); clearHit(); chips();
+    } }, el('em', {}, t)); board.append(cells[k]);
+  };
+  const clearHit = () => Object.values(cells).forEach(c => c.classList.remove('hit'));
   cell('n0', '0', 'z', 'grid-column:1');
-  for (let r = 0; r < 3; r++) { for (let c = 0; c < 12; c++) { const n = c * 3 + 3 - r; cell('n' + n, n, RED.has(n) ? 'r' : 'b', `grid-column:${c + 2};grid-row:${r + 1}`); } cell('c' + (3 - r), '2:1', 'col', `grid-column:14;grid-row:${r + 1}`); }
-  ['1–12', '13–24', '25–36'].forEach((t, i) => cell('d' + (i + 1), t, 'wide', `grid-column:${2 + i * 4}/span 4;grid-row:4`));
-  [['low', '1–18'], ['even', 'Gerade'], ['red', 'Rot', 'r'], ['black', 'Schwarz', 'b'], ['odd', 'Ungerade'], ['high', '19–36']].forEach(([k, t, c], i) => cell(k, t, 'wide ' + (c || ''), `grid-column:${2 + i * 2}/span 2;grid-row:5`));
-  if (innerWidth <= 860) for (let n = 1; n < 37; n++) board.append(cells['n' + n]);
-  if (innerWidth <= 860) ['c1', 'c2', 'c3', 'd1', 'd2', 'd3', 'low', 'even', 'red', 'high', 'odd', 'black'].forEach(k => { if (k[0] === 'c') cells[k].firstChild.data = `${k[1]}, ${+k[1] + 3}, ${+k[1] + 6} …`; board.append(cells[k]); });
-  T.append(el('div', { className: 'rwrap' }, el('div', { className: 'wheel' }, cv, num), board));
-  const sum = () => Object.values(bets).reduce((a, b) => a + b, 0);
-  const chips = () => { for (const k in cells) { cells[k].querySelector('.chip')?.remove(); if (bets[k]) cells[k].append(el('span', { className: 'chip' }, bets[k] >= 1000 ? Math.floor(bets[k] / 100) / 10 + 'k' : bets[k])); } kv.replaceChildren('Auf dem Tisch', el('b', {}, fmt(sum()))); };
-  const undo = el('button', { className: 'btn quiet', onclick() { const o = order.pop(); if (!o || busy) return; bets[o[0]] -= o[1]; if (!bets[o[0]]) delete bets[o[0]]; chips(); } }, 'Zurück'), clr = el('button', { className: 'btn quiet', onclick() { if (!busy) { bets = {}; order = []; chips(); } } }, 'Leeren');
-  const btn = go('Drehen', spin); C.append(B, el('div', { className: 'note' }, 'Einsatz wählen und aufs Feld tippen. Mehrmals tippen legt nach.'), kv, btn, el('div', { className: 'acts' }, undo, clr)); chips();
-  function wheel(ball) {
-    const R = 230, s = 2 * Math.PI / 37; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 460, 460); g.translate(R, R);
-    WHEEL.forEach((n, i) => { const a = rot + i * s - Math.PI / 2; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 224, a - s / 2, a + s / 2); g.fillStyle = n ? RED.has(n) ? '#d13763' : '#0a0518' : '#1f8f68'; g.fill(); g.strokeStyle = '#4a3a80'; g.lineWidth = 1.500; g.stroke(); g.save(); g.rotate(a); g.translate(203, 0); g.rotate(Math.PI / 2); g.fillStyle = '#f5f1ff'; g.font = '700 20px Figtree'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 0, 0); g.restore(); });
-    g.beginPath(); g.arc(0, 0, 150, 0, 7); g.fillStyle = '#281d4d'; g.fill();
-    if (ball != null) { g.beginPath(); g.arc(Math.cos(ball) * 168, Math.sin(ball) * 168, 11, 0, 7); g.fillStyle = '#ffc24b'; g.fill(); }
+  for (let r = 0; r < 3; r++) { for (let c = 0; c < 12; c++) { const n = c * 3 + 3 - r; cell('n' + n, n, 'n ' + colOf(n), `grid-column:${c + 2};grid-row:${r + 1}`); } cell('c' + (3 - r), '2 zu 1', 'col', `grid-column:14;grid-row:${r + 1}`); }
+  ['1. Dutzend', '2. Dutzend', '3. Dutzend'].forEach((t, i) => cell('d' + (i + 1), t, 'wide', `grid-column:${2 + i * 4}/span 4;grid-row:4`));
+  [['low', '1–18'], ['even', 'Gerade'], ['red', '', 'dia r'], ['black', '', 'dia b'], ['odd', 'Ungerade'], ['high', '19–36']].forEach(([k, t, c], i) => { cell(k, t, 'wide ' + (c || ''), `grid-column:${2 + i * 2}/span 2;grid-row:5`); if (!t) cells[k].setAttribute('aria-label', k === 'red' ? 'Rot' : 'Schwarz'); });
+  if (small) { for (let n = 1; n < 37; n++) board.append(cells['n' + n]); ['c1', 'c2', 'c3', 'd1', 'd2', 'd3', 'low', 'even', 'red', 'high', 'odd', 'black'].forEach(k => { if (k[0] === 'c') cells[k].firstChild.textContent = `${k[1]}, ${+k[1] + 3}, ${+k[1] + 6} …`; board.append(cells[k]); }); }
+  T.append(el('div', { className: 'wside' }, wheel, call), el('div', { className: 'bside' }, hist, board, el('div', { className: 'plaque' }, 'Europäisches Roulette, Spielgeld-Tisch')));
+
+  const kv = el('div', { className: 'stake' }), tray = el('div', { className: 'tray', role: 'group', 'aria-label': 'Chip wählen' });
+  const drawTray = () => tray.replaceChildren(...VAL.map(v => { const b = el('button', { onclick() { chip = S.chip = v; save(); drawTray(); sound('pop'); } }, disc(v)); b.setAttribute('aria-label', eur(v)); b.setAttribute('aria-pressed', v === chip); return b; }));
+  const act = (t, f) => el('button', { className: 'btn quiet', onclick: () => busy || f() }, t);
+  const undo = act('Zurück', () => { const o = order.pop(); if (!o) return; if (o[0] === '*') bets = o[1]; else { bets[o[0]] -= o[1]; if (!bets[o[0]]) delete bets[o[0]]; } chips(); });
+  const clr = act('Abräumen', () => { bets = {}; order = []; chips(); });
+  const rep = act('Wiederholen', () => { if (!prev) return toast('Noch kein Einsatz zum Wiederholen.'); if (Object.values(prev).reduce((a, b) => a + b, 0) > (cur()?.bal || 0)) return toast('Dafür reicht das Guthaben nicht.'); order.push(['*', bets]); bets = { ...prev }; clack(); clearHit(); chips(); });
+  const dbl = act('Verdoppeln', () => { if (!sum()) return; if (sum() * 2 > (cur()?.bal || 0)) return toast('Dafür reicht das Guthaben nicht.'); order.push(['*', bets]); bets = Object.fromEntries(Object.entries(bets).map(([k, v]) => [k, v * 2])); clack(); chips(); });
+  const btn = el('button', { className: 'btn go big', onclick: spin }, 'Kugel werfen');
+  C.append(tray, el('div', { className: 'racts' }, undo, clr, dbl, rep), kv, btn);
+  function chips() { for (const k in cells) { cells[k].querySelector('.chip')?.remove(); if (bets[k]) cells[k].append(disc(bets[k])); } kv.replaceChildren('Einsatz', el('b', {}, eur(sum()))); }
+  const drawHist = () => hist.replaceChildren(...S.rh.slice(0, small ? 10 : 15).map(n => el('span', { className: colOf(n) }, n)));
+  const say = (t, voice) => { call.textContent = t; if (voice && !S.mute) try { const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; u.rate = .95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+  drawTray(); chips(); drawHist(); say('Bitte das Spiel zu machen');
+
+  // Ersatz ohne 3D: gezeichneter Kessel
+  function flat() {
+    const cv = el('canvas', { width: 460, height: 460, className: 'flat' }), g = cv.getContext('2d'), s = 2 * Math.PI / 37; wheel.replaceChildren(cv);
+    const draw = ball => {
+      g.setTransform(1, 0, 0, 1, 230, 230); g.clearRect(-230, -230, 460, 460); g.beginPath(); g.arc(0, 0, 229, 0, 7); g.fillStyle = '#4a1c0c'; g.fill();
+      WHEEL.forEach((n, i) => { const a = rot + i * s - Math.PI / 2; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 205, a - s / 2, a + s / 2); g.fillStyle = { g: '#0a7a3c', r: '#b0101c', b: '#0b0b0d' }[colOf(n)]; g.fill(); g.strokeStyle = '#d9b45c'; g.stroke(); g.save(); g.rotate(a); g.translate(188, 0); g.rotate(Math.PI / 2); g.fillStyle = '#fff'; g.font = '700 18px Georgia'; g.textAlign = 'center'; g.fillText(n, 0, 6); g.restore(); });
+      g.beginPath(); g.arc(0, 0, 135, 0, 7); g.fillStyle = '#5a2410'; g.fill(); if (ball != null) { g.beginPath(); g.arc(Math.cos(ball) * 153, Math.sin(ball) * 153, 10, 0, 7); g.fillStyle = '#fff'; g.fill(); }
+    }; draw();
+    return { off() {}, spin: n => new Promise(ok => { const t0 = performance.now(), r0 = rot, e = r0 + 7 + WHEEL.indexOf(n) * s - Math.PI / 2; (function f() { const k = Math.min(1, (performance.now() - t0) / 5000), q = 1 - (1 - k) ** 3; rot = r0 + 7 * q; draw(e - 40 * Math.PI * (1 - q)); k < 1 ? requestAnimationFrame(f) : ok(); })(); }) };
   }
+  import('./wheel3d.js?4').then(m => { if (alive) w3 = m.createWheel(wheel, WHEEL, RED); }).catch(() => { if (alive) w3 = flat(); }).finally(() => { window.__wheel = w3; });
+
   async function spin() {
-    if (busy) return; const p = cur(), tot = sum(); if (!tot) return toast('Erst auf ein Feld setzen.'); if (!take(p, tot)) return;
-    busy = true; locks++; btn.disabled = true; B.lock(true); num.textContent = ''; Object.values(cells).forEach(c => c.classList.remove('hit'));
-    const n = ri(37), i = WHEEL.indexOf(n), s = 2 * Math.PI / 37, r0 = rot, dur = calm ? 300 : 4200, b0 = -Math.PI / 2, t0 = performance.now(), r1 = r0 + 2.500 * Math.PI, end = r1 + i * s - Math.PI / 2 - Math.PI * 10; let lt = 0;
-    const base = end - Math.floor((end - b0 + 8 * Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
-    await new Promise(ok => (function f() { const k = Math.min(1, (performance.now() - t0) / dur), e = 1 - (1 - k) ** 3; rot = r0 + (r1 - r0) * e; const ball = b0 + (base - b0) * e; wheel(ball); const q = Math.floor(ball / s / 3); if (q !== lt) { lt = q; sound('tick'); } k < 1 ? requestAnimationFrame(f) : ok(); })());
-    num.textContent = n; num.className = 'num'; cells['n' + n].classList.add('hit');
+    if (busy) return; const p = cur(), tot = sum(); if (!w3) return toast('Der Kessel wird noch aufgebaut.'); if (!tot) return toast('Erst Chips auf den Tisch legen.'); if (!take(p, tot)) return;
+    busy = true; locks++; btn.disabled = true; clearHit(); T.classList.add('live'); say('Nichts geht mehr', true);
+    if (small) wheel.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    const n = ri(37); rolling(5.6); await w3.spin(n, i => clack(1 - i * .15));
+    const name = n ? `${n}, ${RED.has(n) ? 'Rot' : 'Schwarz'}, ${n % 2 ? 'Ungerade' : 'Gerade'}` : 'Null'; say(name, true); cells['n' + n].classList.add('hit');
+    S.rh.unshift(n); S.rh.length = Math.min(20, S.rh.length); drawHist();
     const back = Object.entries(bets).reduce((a, [k, v]) => a + v * rouletteMult(k, n), 0);
-    locks--; settle(p, 'Roulette', tot, back); toast(back ? `${n}. ${p.name} bekommt ${fmt(back)} Funken.` : `${n}. Diesmal nichts.`);
-    busy = false; btn.disabled = false; B.lock(false);
+    prev = { ...bets }; await wait(700); locks--; settle(p, 'Roulette', tot, back); if (back && back <= tot) toast(`${p.name} bekommt ${eur(back)} zurück.`);
+    for (const k in bets) if (!rouletteMult(k, n)) delete bets[k]; chips(); await wait(1500);
+    bets = {}; order = []; chips(); T.classList.remove('live'); busy = false; btn.disabled = false;
   }
-  wheel(); document.fonts?.ready.then(() => { if (!busy) wheel(); });
-  return { turn() { bets = {}; order = []; chips(); }, off() {} };
+  return { turn() { if (busy) return; bets = {}; order = []; prev = null; chips(); }, off() { alive = false; w3?.off(); try { speechSynthesis.cancel(); } catch {} table.classList.remove('rl'); T.classList.remove('felt', 'live'); } };
 } };
 
 GAMES.blackjack = { name: 'Blackjack', mount(C, T) {

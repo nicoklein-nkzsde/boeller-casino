@@ -8,7 +8,7 @@
 <meta name="description" content="Silvester-Casino mit reinem Spielgeld.">
 <title>Böller Casino</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc24b'/%3E%3Cpath d='M16 5l2.6 7.6L26 10l-4.600 6L26 22l-7.400-2.600L16 27l-2.600-7.600L6 22l4.600-6L6 10l7.400 2.600z' fill='%231a1236'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?4">
 </head>
 <body>
 <header class="top">
@@ -38,13 +38,14 @@
 </main>
 <dialog id="players">
   <h2>Wer spielt mit?</h2>
-  <p>Jeder startet mit 1.000 Funken.</p>
+  <p>Jeder startet mit 1.000 € Spielgeld.</p>
   <form id="addForm"><input id="addName" maxlength="14" placeholder="Name" autocomplete="off" aria-label="Name"><button class="btn quiet">Hinzufügen</button></form>
   <ul id="plist"></ul>
   <div class="dlgfoot"><button class="btn danger" id="reset">Abend zurücksetzen</button><button class="btn go" id="closePlayers">Los geht’s</button></div>
 </dialog>
 <div id="toast" role="status"></div>
+<div id="win" aria-live="polite"><div id="winTitle"></div><div id="winAmt"></div><div id="winWho"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
-<script src="app.js"></script>
+<script src="app.js?4"></script>
 </body>
 </html>
