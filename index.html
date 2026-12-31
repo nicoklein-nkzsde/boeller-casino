@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1a1236">
+<meta name="description" content="Silvester-Casino mit reinem Spielgeld.">
+<title>Böller Casino</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc24b'/%3E%3Cpath d='M16 5l2.6 7.6L26 10l-4.600 6L26 22l-7.400-2.600L16 27l-2.600-7.600L6 22l4.600-6L6 10l7.400 2.600z' fill='%231a1236'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#rakete" aria-label="Böller Casino">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l3.400 9.200L29 8l-6 8 6 8-9.600-3.200L16 30l-3.400-9.200L3 24l6-8-6-8 9.600 3.200z"/></svg>
+    <span>Böller</span>
+  </a>
+  <div class="clock"><span id="clockLabel">Noch</span> <b id="clock">00:00:00</b></div>
+  <div class="who">
+    <div class="bal"><b id="bal">0</b><span id="curName"></span></div>
+    <button class="btn quiet" id="openPlayers">Spieler</button>
+    <button class="btn quiet icon" id="mute" aria-label="Ton aus"></button>
+  </div>
+</header>
+<nav class="games" id="nav" aria-label="Spiele"></nav>
+<main>
+  <div class="turns" id="turns" role="group" aria-label="Wer ist dran?"></div>
+  <section class="table">
+    <div class="ctrl" id="ctrl"></div>
+    <div class="stage" id="stage"></div>
+  </section>
+  <section class="below">
+    <div><h2>Rangliste</h2><ol id="rank"></ol></div>
+    <div><h2>Letzte Runden</h2><ul id="log"></ul></div>
+  </section>
+  <footer>Reines Spielgeld. Kein Einsatz, keine Auszahlung, kein Echtgeld.</footer>
+</main>
+<dialog id="players">
+  <h2>Wer spielt mit?</h2>
+  <p>Jeder startet mit 1.000 Funken.</p>
+  <form id="addForm"><input id="addName" maxlength="14" placeholder="Name" autocomplete="off" aria-label="Name"><button class="btn quiet">Hinzufügen</button></form>
+  <ul id="plist"></ul>
+  <div class="dlgfoot"><button class="btn danger" id="reset">Abend zurücksetzen</button><button class="btn go" id="closePlayers">Los geht’s</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<script src="app.js"></script>
+</body>
+</html>
