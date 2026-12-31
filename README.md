@@ -2,4 +2,4 @@
 
 Silvester-Casino mit reinem Spielgeld. Kein Echtgeld, keine Auszahlung.
 
-Rakete, Minen, Plinko, Würfel, Roulette, Blackjack und Slot. Bis zu 8 Spieler an einem Gerät, der Spielstand liegt im Browser.
+15 Spiele, Login pro Handy (Name und PIN), gemeinsamer Tisch mit Live-Rangliste. Läuft komplett statisch auf GitHub Pages; die Geräte tauschen verschlüsselte Nachrichten über öffentliche MQTT-Relays aus.

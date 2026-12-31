@@ -205,9 +205,10 @@ function fanfare(l) {
   if (l) { boom(); noise(1.2 + l * .9, 1500, .6, .1 + l * .09, x => Math.min(1, x * 6) * (1 - x) * (.75 + .25 * Math.sin(x * 60))); }
   if (l === 3) for (let i = 0; i < 14; i++) tone(i % 2 ? 1175 : 880, 1.2 + i * .13, .13, 'square', .06);
 }
+const SLOTN = new Set(Object.values(SLOTS).map(x => x.name));
 function celebrate(p, game, plus, m) {
   let l = TIERS.length - 1; while (m < TIERS[l].min) l--;
-  if (game === 'Plinko' && m < 1.5) return sound('win');
+  if (game === 'Plinko' && m < 1.5 || SLOTN.has(game) && m < 2) return sound('win');
   const T = TIERS[l], box = $('#win'), amt = $('#winAmt'), title = T.t[ri(T.t.length)], t0 = performance.now(), up = Math.min(T.ms * .55, 1900);
   fanfare(l); rain(T.coins, T.ms); if (l) fountain(30 * l); if (l > 1) fireworks(T.ms); else fireworks(0);
   $('#winTitle').textContent = title; $('#winWho').textContent = `${p.name} räumt ab, ${mx(m)}`;
@@ -565,6 +566,54 @@ GAMES.slot = { name: 'Slot', mount(C, T) {
   return { off() {} };
 } };
 
+/* ---------- 5-Walzen-Slots mit Freispielen ---------- */
+function slot5(id) { const c = SLOTS[id]; return { name: c.name, mount(C, T) {
+  let busy = false, auto = 0, alive = true, ivs = new Set(); const B = betBox();
+  const sy = i => { const [t, , , k] = c.syms[i]; return el('span', { className: 'sy ' + (k === 'l' ? 'lt lt' + i : '') }, el('b', {}, t)); };
+  const strips = slotGrid(c, rnd).map(col => el('div', { className: 'strip' }, ...col.map(sy))), wins = strips.map(s => el('div', { className: 'reel' }, s));
+  const box = el('div', { className: 'reels5' }, ...wins), ban = el('div', { className: 'ban' }), info = el('span', {}, c.name), sum = el('b', {}, eur(0)), hud = el('div', { className: 'hud' }, info, el('div', {}, 'Gewinn ', sum));
+  const frame = el('div', { className: 'm5' }, box, hud, ban); T.append(frame);
+  const table = el('div', { className: 'ptab' }); const spinB = go('Drehen', () => auto ? stop() : spin()), autoB = el('button', { className: 'btn quiet', onclick() { if (auto) return stop(); auto = 20; lab(); if (!busy) spin(); } }, 'Autospiel');
+  const stop = () => { auto = 0; lab(); }, lab = () => { autoB.textContent = auto ? `Stopp (noch ${auto})` : 'Autospiel, 20 Runden'; B.lock(busy || !!auto); spinB.disabled = busy; };
+  function pay() { table.replaceChildren(...c.syms.map((x, i) => [x, i]).filter(([x]) => x[2]).reverse().map(([x, i]) => el('div', {}, sy(i), el('p', {}, ...[4, 3, 2].map(n => x[2][n - 1 + 0] ? el('span', {}, `${n + 1}× `, el('b', {}, eur(x[2][n - 1 + 0] * c.scale * S.bet / 10))) : ''))))); }
+  B.input.addEventListener('betchange', pay); C.append(B, spinB, autoB, table, el('div', { className: 'note' }, c.rule + ' Gewinne zählen von links auf 10 Linien.')); pay(); lab();
+  const cell = k => strips[Math.floor(k / 3)].children[k % 3];
+  async function roll(st, fast) {
+    frame.classList.remove('hot'); let seenS = 0;
+    const near = st.g.map(col => { const n = seenS >= 2; if (col.some(i => isS(c, i))) seenS++; return n && !fast; }); let extra = 0;
+    await Promise.all(strips.map(async (s, i) => {
+      if (near[i]) extra++; const n = 14 + i * 5 + extra * 12, old = [...s.children].slice(0, 3), D = calm ? 150 : (fast ? 520 : 700) + i * 190 + extra * 900;
+      s.replaceChildren(...st.g[i].map(sy), ...Array.from({ length: n }, () => sy(ri(c.syms.length))), ...old); const h = s.firstChild.offsetHeight;
+      if (st.stick) st.stick.filter(k => Math.floor(k / 3) === i).forEach(k => s.children[k % 3].classList.add('held'));
+      const a = s.animate([{ transform: `translateY(${-(n) * h}px)` }, { transform: `translateY(${h * .16}px)`, offset: .92 }, { transform: 'none' }], { duration: D, easing: 'cubic-bezier(.25,.5,.35,1)' });
+      const g0 = near[i] ? setTimeout(() => { wins[i].classList.add('near'); if (alive) for (let q = 0; q < 8; q++) tone(400 + q * 70, q * .1, .1, 'sawtooth', .04); }, Math.max(0, D - 950)) : 0;
+      await a.finished.catch(() => {}); clearTimeout(g0); wins[i].classList.remove('near'); while (s.children.length > 3) s.lastChild.remove(); clack(.8);
+      if (st.g[i].some(x => isS(c, x))) { tone(660 + i * 90, 0, .3, 'triangle', .14); st.g[i].forEach((x, y) => isS(c, x) && s.children[y].classList.add('sct')); }
+    }));
+  }
+  async function hot(cells) { frame.classList.add('hot'); cells.forEach(k => cell(k)?.classList.add('on')); [523, 659, 784].forEach((f, i) => tone(f, i * .06)); await wait(calm ? 300 : 850); }
+  async function banner(t, sub, node, ms = 2600) { ban.replaceChildren(el('strong', {}, t), node || '', el('span', {}, sub)); ban.classList.add('on'); fanfare(2); rain(120, 1800); fireworks(0); await wait(ms); ban.classList.remove('on'); }
+  async function spin() {
+    if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return stop(); busy = true; locks++; if (auto) auto--; lab(); sum.textContent = eur(0); info.textContent = auto ? `Autospiel, noch ${auto}` : 'Viel Glück';
+    const R = slotPlay(c, rnd), iv = setInterval(() => alive && sound('tick'), 85); await roll(R.steps[0]); clearInterval(iv); let tot = R.steps[0].win * bet / 10; sum.textContent = eur(tot);
+    if (R.steps[0].cells.length) await hot(R.steps[0].cells);
+    const bo = R.steps[0].bonus;
+    if (bo) {
+      T.classList.add('bonus'); await banner(`${bo.n} Freispiele`, bo.sp != null ? 'Dieses Symbol wächst' : c.mode === 'sticky' ? 'Kraken bleiben kleben' : 'Jeder Gewinn erhöht den Multiplikator', bo.sp != null ? sy(bo.sp) : null);
+      for (const st of R.steps.slice(1)) {
+        info.textContent = `Freispiel ${st.free} von ${st.all}` + (st.x ? `, Multi ${st.x}×` : ''); await roll(st, true);
+        if (st.cells.length) await hot(st.cells);
+        if (st.exp) { frame.classList.remove('hot'); for (const q of st.exp.reels) { strips[q].replaceChildren(sy(bo.sp), sy(bo.sp), sy(bo.sp)); [...strips[q].children].forEach(x => x.classList.add('on', 'grow')); tone(330 + q * 110, 0, .3, 'sawtooth', .07); await wait(220); } frame.classList.add('hot'); await wait(900); }
+        tot = Math.min(5000 * bet, st.sum * bet / 10); sum.textContent = eur(tot); if (st.more) await banner(`+${st.more} Freispiele`, 'Weiter geht’s', null, 1700); await wait(180);
+      }
+      await wait(500); T.classList.remove('bonus');
+    }
+    locks--; settle(p, c.name, bet, R.mult * bet); info.textContent = R.mult > 0 ? `${mx(R.mult)} Einsatz` : 'Kein Gewinn'; const m = R.mult; await wait(auto ? m >= 2 ? (TIERS.findLast ? TIERS.findLast(t => m >= t.min).ms : 2500) : 350 : 0); busy = false; if (!alive) return; lab(); if (auto) spin(); else lab();
+  }
+  return { turn: stop, off() { alive = false; auto = 0; T.classList.remove('bonus'); } };
+} }; }
+for (const k in SLOTS) GAMES[k] = slot5(k);
+
 /* ---------- Gemeinsame Uhr und Zufall: alle Handys rechnen dieselbe Runde aus ---------- */
 let clockOff = 0;
 const now = () => Date.now() + clockOff;
@@ -788,12 +837,12 @@ function show(id) {
   if (id === 'lobby') { $('#ctrl').replaceChildren(); $('#stage').replaceChildren(); navs(); return ui(); } $('#ctrl').replaceChildren(); $('#stage').replaceChildren();
   game = GAMES[id].mount($('#ctrl'), $('#stage')); navs(); ui();
 }
-const GROUPS = [['Live am Tisch', ['rakete', 'kamel', 'duell']], ['Tischspiele', ['roulette', 'blackjack', 'hilo']], ['Slots und Räder', ['slot', 'rad', 'plinko']], ['Sofortspiele', ['minen', 'turm', 'wuerfel']]];
+const GROUPS = [['Slots mit Freispielen', ['drift', 'tiefsee', 'mitternacht']], ['Live am Tisch', ['rakete', 'kamel', 'duell']], ['Tischspiele', ['roulette', 'blackjack', 'hilo']], ['Klassiker', ['slot', 'rad', 'plinko']], ['Sofortspiele', ['minen', 'turm', 'wuerfel']]];
 const allowed = k => k !== 'duell' || online(), open1 = k => { if (k === S.game) return; if (k === 'duell' && !online()) return toast('Für Duelle muss jeder eingeloggt sein.'); if (!locked()) { show(k); scrollTo(0, 0); } };
 const navs = () => { $('#nav').replaceChildren(navBtn('lobby', 'Lobby'), ...GROUPS.flatMap(([t, ks]) => [el('h3', {}, t), ...ks.map(k => navBtn(k, GAMES[k].name))])); $('#gname').textContent = GAMES[S.game]?.name || ''; };
 function navBtn(k, t) { const b = el('button', { onclick: () => open1(k) }, k === 'lobby' ? el('span', { className: 'home', innerHTML: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>' }) : el('img', { src: `img/${k}.webp`, alt: '' }), t); b.setAttribute('aria-current', k === S.game); return b; }
 function lobbyInit() {
-  $('#rows').replaceChildren(...GROUPS.map(([t, ks]) => el('section', {}, el('h2', {}, t), el('div', { className: 'tiles' }, ...ks.map(k => { const b = el('button', { className: 'tile', onclick: () => open1(k) }, el('img', { src: `img/${k}.webp`, alt: '', width: 480, height: 600 }), el('strong', {}, GAMES[k].name), el('span', { className: 'pl' })); b.dataset.k = k; return b; })))));
+  $('#rows').replaceChildren(...GROUPS.map(([t, ks], i) => el('section', { className: i ? '' : 'feat' }, el('h2', {}, t), el('div', { className: 'tiles' }, ...ks.map(k => { const b = el('button', { className: 'tile', onclick: () => open1(k) }, el('img', { src: `img/${k}.webp`, alt: '', width: 480, height: 600 }), el('strong', {}, GAMES[k].name), el('span', { className: 'pl' })); b.dataset.k = k; return b; })))));
 }
 function lobbyLive() {
   const at = {}; others.forEach(q => { if (here(q)) (at[q.game] ??= []).push(q.name); });
