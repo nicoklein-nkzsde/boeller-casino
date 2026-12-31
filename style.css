@@ -394,3 +394,14 @@ dialog{border-radius:10px;background:#1c1f26}#react{padding:28px 0 0}#react butt
 .hr .wallet{box-shadow:0 0 0 2px #d9a441}.hr .wallet b{color:#ffd35c}.hr .logo em{color:#ffd35c}
 .hr .hero{background:linear-gradient(90deg,#0b0b0d 0 34%,#0b0b0de8 48%,#0b0b0d00 78%),url(img/roulette.webp) right 38%/52% auto no-repeat #1a1408;box-shadow:inset 0 0 0 2px #d9a441}.hr .hero b{color:#ffd35c}
 @media(max-width:860px){.wallet{flex-direction:column;align-items:flex-start;justify-content:center;padding:0 10px;height:44px}.wallet span{padding:0;font-size:12px;line-height:1.1}.wallet b{font-size:19px;line-height:1.1;padding:0}.hero dl{display:none}.hr .hero{background:linear-gradient(90deg,#0b0b0d 25%,#0b0b0d22),url(img/roulette.webp) right 38%/75% auto no-repeat #1a1408}.hbtn .btn{padding:0 13px}}
+
+/* Spielhallen-Rahmen */
+.sign{text-align:center;font:800 clamp(28px,4vw,54px)/1 "Barlow Condensed",sans-serif;padding:4px 0 12px;color:#fff;text-shadow:0 2px 0 #0008,0 0 22px #fff6;text-transform:none}
+.deck{display:grid;grid-template-columns:34px 1fr 34px;gap:5px}.marks{display:grid;gap:3px}.marks i{display:grid;place-items:center;border-radius:4px;background:#0b0d10;color:var(--c);font:800 19px/1 "Barlow Condensed",sans-serif;box-shadow:inset 0 0 0 1px #ffffff2b}
+.marks .lit{background:var(--c);color:#101216;box-shadow:0 0 14px var(--c)}
+.reels5{position:relative}.reels5 svg{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);pointer-events:none;z-index:3}.reels5 polyline{fill:none;stroke-width:5;vector-effect:non-scaling-stroke;stroke-linejoin:round;filter:drop-shadow(0 0 4px #000)}
+.msg{text-align:center;font-weight:700;font-size:17px;padding:9px 0 0;min-height:34px;text-shadow:0 1px 3px #000b}
+.hud{margin-top:6px;padding:7px 16px}.hud>div{color:var(--dim);font-size:14px;line-height:1.15}.hud>div:nth-child(2){text-align:center}.hud>div:last-child{text-align:right}.hud b{display:block;margin:0;font-size:25px;line-height:1.05;white-space:nowrap;color:#fff}.hud>div:last-child b{color:var(--gold)}
+.m5 .reel{height:clamp(186px,30vw,384px)}
+.ban .rk1{font-size:clamp(28px,5vw,56px)}.rb{display:flex;gap:12px;width:min(90%,380px)}.rb .rr{background:#d0142c;color:#fff}.rb .ss{background:#17191f;color:#fff;box-shadow:inset 0 0 0 2px #fff8}
+@media(max-width:860px){.deck{grid-template-columns:19px 1fr 19px;gap:2px}.marks{gap:2px}.marks i{font-size:14px;border-radius:3px}.m5 .reel{height:52vw}.sign{font-size:30px;padding:2px 0 7px}.msg{font-size:15px;padding-top:6px;min-height:28px}.hud{padding:5px 10px}.hud b{font-size:20px}.ban .card{width:62px;height:88px}.ban{gap:8px}.ban .rk1{font-size:27px}.rb .btn{min-height:44px}}

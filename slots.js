@@ -21,25 +21,25 @@ function slotGrid(c, R) {
   return Array.from({ length: 5 }, () => { const col = []; while (col.length < 3) { let u = R() * tot, i = 0; while (i < c.syms.length - 1 && (u -= c.syms[i][1]) > 0) i++; if ((isS(c, i) || isW(c, i)) && col.includes(i)) continue; col.push(i); } return col; });
 }
 function slotEval(c, g) {
-  let win = 0; const cells = new Set();
+  let win = 0; const cells = new Set(), lines = [];
   for (const L of LINES) {
     let sym = -1, n = 0; for (let r = 0; r < 5; r++) { const s = g[r][L[r]]; if (isW(c, s)) { n++; continue; } if (isS(c, s)) break; if (sym < 0) sym = s; else if (s !== sym) break; n++; }
     if (sym < 0) sym = c.syms.findIndex((s, i) => s[2] && s[2][3] === Math.max(...c.syms.filter(x => x[2]).map(x => x[2][3])));
-    const p = n > 1 ? c.syms[sym][2][n - 2] : 0; if (p) { win += p * c.scale; for (let r = 0; r < n; r++) cells.add(r * 3 + L[r]); }
+    const p = n > 1 ? c.syms[sym][2][n - 2] : 0; if (p) { lines.push(LINES.indexOf(L)); win += p * c.scale; for (let r = 0; r < n; r++) cells.add(r * 3 + L[r]); }
   }
   const sc = []; g.forEach((col, r) => col.forEach((s, y) => isS(c, s) && sc.push(r * 3 + y)));
   if (sc.length > 2) { win += [20, 100, 1000][Math.min(2, sc.length - 3)] * (c.scale > 1 ? 1 : c.scale); sc.forEach(x => cells.add(x)); }
-  return { win, cells: [...cells], sc: sc.length };
+  return { win, cells: [...cells], lines, sc: sc.length };
 }
 /* Ganze Runde vorab ausrechnen: Grundspiel und alle Freispiele */
 function slotPlay(c, R) {
-  const g = slotGrid(c, R), e = slotEval(c, g), steps = [{ g, win: e.win, cells: e.cells }]; let total = e.win, left = e.sc > 2 ? c.free : 0, all = left, n = 0, x = 1, sp = null; const stick = new Set();
+  const g = slotGrid(c, R), e = slotEval(c, g), steps = [{ g, win: e.win, cells: e.cells, lines: e.lines }]; let total = e.win, left = e.sc > 2 ? c.free : 0, all = left, n = 0, x = 1, sp = null; const stick = new Set();
   if (left && c.mode === 'expand') { const f = c.syms.map((s, i) => i).filter(i => c.syms[i][2]); sp = f[Math.floor(R() * f.length)]; }
   if (left) steps[0].bonus = { n: left, sp };
   while (left > 0 && total < 50000) {
     left--; n++; const h = slotGrid(c, R), s = { free: n, g: h };
     if (c.mode === 'sticky') { h.forEach((col, r) => col.forEach((v, y) => { if (r > 0 && r < 4 && isW(c, v)) stick.add(r * 3 + y); })); const w = c.syms.findIndex((_, i) => isW(c, i)); stick.forEach(k => h[Math.floor(k / 3)][k % 3] = w); s.stick = [...stick]; }
-    const v = slotEval(c, h); s.win = v.win; s.cells = v.cells;
+    const v = slotEval(c, h); s.win = v.win; s.cells = v.cells; s.lines = v.lines;
     if (c.mode === 'mult') { s.x = x; s.win *= x; if (v.win) x++; }
     if (c.mode === 'expand') { const reels = [0, 1, 2, 3, 4].filter(r => h[r].includes(sp)), p = reels.length > 1 ? c.syms[sp][2][reels.length - 2] : 0; if (p) { s.exp = { reels, win: p * 10 * c.scale }; s.win += s.exp.win; } }
     if (v.sc > 2 && all < 50) { left += c.free; all += c.free; s.more = c.free; } s.all = all;

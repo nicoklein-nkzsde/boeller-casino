@@ -52,6 +52,7 @@ let toastT;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
 
 function ui() {
+  const hb = document.querySelector('.hbal'); if (hb) hb.textContent = eur(cur()?.bal || 0);
   document.body.classList.toggle('hr', !!S.hr); document.querySelectorAll('.hrb').forEach(b => b.textContent = S.hr ? 'Zum normalen Tisch' : 'Highroller mit 100.000 €');
   const p = cur();
   $('#bal').textContent = p ? eur(p.bal) : '0 €';
@@ -573,15 +574,19 @@ function slot5(id) { const c = SLOTS[id]; return { name: c.name, mount(C, T) {
   let busy = false, auto = 0, alive = true, ivs = new Set(); const B = betBox();
   const sy = i => { const [t, , , k] = c.syms[i]; return el('span', { className: 'sy ' + (k === 'l' ? 'lt lt' + i : '') }, el('b', {}, t)); };
   const strips = slotGrid(c, rnd).map(col => el('div', { className: 'strip' }, ...col.map(sy))), wins = strips.map(s => el('div', { className: 'reel' }, s));
-  const box = el('div', { className: 'reels5' }, ...wins), ban = el('div', { className: 'ban' }), info = el('span', {}, c.name), sum = el('b', {}, eur(0)), hud = el('div', { className: 'hud' }, info, el('div', {}, 'Gewinn ', sum));
-  const frame = el('div', { className: 'm5' }, box, hud, ban); T.append(frame);
-  const table = el('div', { className: 'ptab' }); const spinB = go('Drehen', () => auto ? stop() : spin()), autoB = el('button', { className: 'btn quiet', onclick() { if (auto) return stop(); auto = 20; lab(); if (!busy) spin(); } }, 'Autospiel');
+  const box = el('div', { className: 'reels5' }, ...wins), ban = el('div', { className: 'ban' }), info = el('div', { className: 'msg', role: 'status' }, 'Viel Glück'), sum = el('b', {}, eur(0)), stake = el('b', {}, eur(S.bet)), hud = el('div', { className: 'hud' }, el('div', {}, 'Guthaben', el('b', { className: 'hbal' }, eur(cur()?.bal || 0))), el('div', {}, 'Einsatz', stake), el('div', {}, 'Gewinn', sum));
+  const LC = ['#ffd35c', '#ff5b6e', '#5fb0ff', '#63e28d', '#d08bff', '#ff9d4d', '#4fe3e8', '#ff7ac0', '#c5ee5a', '#ffffff'], svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 500 300'); svg.setAttribute('preserveAspectRatio', 'none');
+  const marks = side => el('div', { className: 'marks' }, ...LINES.map((L, i) => [L[side ? 4 : 0], i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => { const m = el('i', { style: `--c:${LC[i]}` }, i + 1); m.dataset.l = i; return m; }));
+  const drawLines = ls => { svg.innerHTML = ls.map(i => `<polyline points="0,${LINES[i][0] * 100 + 50} ${LINES[i].map((y, x) => `${x * 100 + 50},${y * 100 + 50}`).join(' ')} 500,${LINES[i][4] * 100 + 50}" style="stroke:${LC[i]}"/>`).join(''); frame.querySelectorAll('.marks i').forEach(m => m.classList.toggle('lit', ls.includes(+m.dataset.l))); };
+  let choose = null;
+  box.append(svg); const frame = el('div', { className: 'm5' }, el('div', { className: 'sign' }, c.name), el('div', { className: 'deck' }, marks(0), box, marks(1)), info, hud, ban); T.append(frame);
+  const table = el('div', { className: 'ptab' }); const spinB = go('Drehen', () => choose ? choose('take') : auto ? stop() : spin()), autoB = el('button', { className: 'btn quiet', onclick() { if (choose) return choose('risk'); if (auto) return stop(); if (busy) return; auto = 20; lab(); if (!busy) spin(); } }, 'Autospiel');
   const stop = () => { auto = 0; lab(); }, lab = () => { autoB.textContent = auto ? `Stopp (noch ${auto})` : 'Autospiel, 20 Runden'; B.lock(busy || !!auto); spinB.disabled = busy; };
   function pay() { table.replaceChildren(...c.syms.map((x, i) => [x, i]).filter(([x]) => x[2]).reverse().map(([x, i]) => el('div', {}, sy(i), el('p', {}, ...[4, 3, 2].map(n => x[2][n - 1 + 0] ? el('span', {}, `${n + 1}× `, el('b', {}, eur(x[2][n - 1 + 0] * c.scale * S.bet / 10))) : ''))))); }
-  B.input.addEventListener('betchange', pay); C.append(B, spinB, autoB, table, el('div', { className: 'note' }, c.rule + ' Gewinne zählen von links auf 10 Linien.')); pay(); lab();
+  B.input.addEventListener('betchange', () => { pay(); stake.textContent = eur(S.bet); }); C.append(B, spinB, autoB, table, el('div', { className: 'note' }, c.rule + ' Gewinne zählen von links auf 10 Linien.')); pay(); lab();
   const cell = k => strips[Math.floor(k / 3)].children[k % 3];
   async function roll(st, fast) {
-    frame.classList.remove('hot'); let seenS = 0;
+    frame.classList.remove('hot'); drawLines([]); let seenS = 0;
     const near = st.g.map(col => { const n = seenS >= 2; if (col.some(i => isS(c, i))) seenS++; return n && !fast; }); let extra = 0;
     await Promise.all(strips.map(async (s, i) => {
       if (near[i]) extra++; const n = 14 + i * 5 + extra * 12, old = [...s.children].slice(0, 3), D = calm ? 150 : (fast ? 520 : 700) + i * 190 + extra * 900;
@@ -593,24 +598,38 @@ function slot5(id) { const c = SLOTS[id]; return { name: c.name, mount(C, T) {
       if (st.g[i].some(x => isS(c, x))) { tone(660 + i * 90, 0, .3, 'triangle', .14); st.g[i].forEach((x, y) => isS(c, x) && s.children[y].classList.add('sct')); }
     }));
   }
-  async function hot(cells) { frame.classList.add('hot'); cells.forEach(k => cell(k)?.classList.add('on')); [523, 659, 784].forEach((f, i) => tone(f, i * .06)); await wait(calm ? 300 : 850); }
+  async function hot(cells, ls = []) { frame.classList.add('hot'); drawLines(ls); cells.forEach(k => cell(k)?.classList.add('on')); [523, 659, 784].forEach((f, i) => tone(f, i * .06)); await wait(calm ? 300 : 850); }
   async function banner(t, sub, node, ms = 2600) { ban.replaceChildren(el('strong', {}, t), node || '', el('span', {}, sub)); ban.classList.add('on'); fanfare(2); rain(120, 1800); fireworks(0); await wait(ms); ban.classList.remove('on'); }
+  const ask = () => new Promise(r => choose = v => { choose = null; r(v); });
+  async function risk(v) {
+    for (let n = 0; n < 6; n++) {
+      spinB.disabled = false; spinB.textContent = `Nehmen ${eur(v)}`; autoB.textContent = n ? 'Oben Rot oder Schwarz tippen' : 'Risiko: verdoppeln'; autoB.disabled = !!n; let a;
+      if (!n) { a = await ask(); if (a !== 'risk') break; }
+      if (n === 5) break;
+      const cardBox = el('div', {}, el('div', { className: 'card back' })), pick = (t, k, cl) => el('button', { className: 'btn big ' + cl, onclick: () => choose?.(k) }, t); autoB.disabled = true; autoB.textContent = 'Oben Rot oder Schwarz tippen';
+      ban.replaceChildren(el('strong', { className: 'rk1' }, `${eur(v)} auf ${eur(v * 2)}`), cardBox, el('div', { className: 'rb' }, pick('Rot', 1, 'rr'), pick('Schwarz', 0, 'ss'))); ban.classList.add('on'); a = await ask(); if (a === 'take') break; if (a === 'risk') { n--; continue; }
+      spinB.disabled = true; const s = ri(4), r = 1 + ri(13); for (let i = 0; i < 7; i++) { tone(300 + i * 70, 0, .07, 'square', .05); await wait(110); }
+      cardBox.replaceChildren(cardEl({ 1: 'A', 11: 'B', 12: 'D', 13: 'K' }[r] || r, s)); if (s % 2 !== a) { v = 0; sum.textContent = eur(0); sound('lose'); info.textContent = 'Risiko verloren'; await wait(1200); break; }
+      v *= 2; sum.textContent = eur(v); fanfare(1); rain(40, 900); info.textContent = `Verdoppelt auf ${eur(v)}`; await wait(1000);
+    }
+    ban.classList.remove('on'); spinB.textContent = 'Drehen'; autoB.disabled = false; return v;
+  }
   async function spin() {
     if (busy) return; const p = cur(), bet = S.bet; if (!take(p, bet)) return stop(); busy = true; locks++; if (auto) auto--; lab(); sum.textContent = eur(0); info.textContent = auto ? `Autospiel, noch ${auto}` : 'Viel Glück';
     const R = slotPlay(c, rnd), iv = setInterval(() => alive && sound('tick'), 85); await roll(R.steps[0]); clearInterval(iv); let tot = R.steps[0].win * bet / 10; sum.textContent = eur(tot);
-    if (R.steps[0].cells.length) await hot(R.steps[0].cells);
+    if (R.steps[0].cells.length) await hot(R.steps[0].cells, R.steps[0].lines);
     const bo = R.steps[0].bonus;
     if (bo) {
       T.classList.add('bonus'); await banner(`${bo.n} Freispiele`, bo.sp != null ? 'Dieses Symbol wächst' : c.mode === 'sticky' ? 'Kraken bleiben kleben' : 'Jeder Gewinn erhöht den Multiplikator', bo.sp != null ? sy(bo.sp) : null);
       for (const st of R.steps.slice(1)) {
         info.textContent = `Freispiel ${st.free} von ${st.all}` + (st.x ? `, Multi ${st.x}×` : ''); await roll(st, true);
-        if (st.cells.length) await hot(st.cells);
+        if (st.cells.length) await hot(st.cells, st.lines);
         if (st.exp) { frame.classList.remove('hot'); for (const q of st.exp.reels) { strips[q].replaceChildren(sy(bo.sp), sy(bo.sp), sy(bo.sp)); [...strips[q].children].forEach(x => x.classList.add('on', 'grow')); tone(330 + q * 110, 0, .3, 'sawtooth', .07); await wait(220); } frame.classList.add('hot'); await wait(900); }
         tot = Math.min(5000 * bet, st.sum * bet / 10); sum.textContent = eur(tot); if (st.more) await banner(`+${st.more} Freispiele`, 'Weiter geht’s', null, 1700); await wait(180);
       }
       await wait(500); T.classList.remove('bonus');
     }
-    locks--; settle(p, c.name, bet, R.mult * bet); info.textContent = R.mult > 0 ? `${mx(R.mult)} Einsatz` : 'Kein Gewinn'; const m = R.mult; await wait(auto ? m >= 2 ? (TIERS.findLast ? TIERS.findLast(t => m >= t.min).ms : 2500) : 350 : 0); busy = false; if (!alive) return; lab(); if (auto) spin(); else lab();
+    let back = Math.round(R.mult * bet); if (back && !auto && alive) { info.textContent = 'Nehmen oder Risiko?'; back = await risk(back); } locks--; settle(p, c.name, bet, back); const m = back / bet; info.textContent = m ? `${mx(m)} Einsatz` : R.mult ? 'Risiko verloren' : 'Kein Gewinn'; await wait(auto ? m >= 2 ? (TIERS.findLast ? TIERS.findLast(t => m >= t.min).ms : 2500) : 350 : 0); busy = false; if (!alive) return; lab(); if (auto) spin(); else lab();
   }
   return { turn: stop, off() { alive = false; auto = 0; T.classList.remove('bonus'); } };
 } }; }
