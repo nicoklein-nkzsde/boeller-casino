@@ -18,7 +18,7 @@ const fx2 = n => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFr
 const mx = m => (m >= 100 ? fmt(m) : fx2(m)) + '×';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const START = 1000;
+const START = () => S.hr ? 100000 : 1000;
 const COLORS = ['#ffc24b', '#ff7d9f', '#4be3ac', '#7cc4ff', '#c79bff', '#ff9d5c', '#d8ec62', '#f3b3e6'];
 
 /* ---------- Zustand ---------- */
@@ -26,9 +26,10 @@ const KEY = 'boeller-casino';
 const fresh = () => ({ players: [], cur: null, log: [], hist: [], bet: 50, mute: false, year: new Date().getFullYear(), game: 'lobby' });
 let S = fresh();
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (S.on) localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} sync(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (S.on) localStorage.setItem(slot4(S.on.id, S.hr), JSON.stringify(S)); } catch {} sync(); };
 const cur = () => S.players.find(p => p.id === S.cur);
 let locks = 0;
+const slot4 = (id, hr) => `${KEY}:${id}${hr ? ':hr' : ''}`;
 const others = new Map(), online = () => !!S.on;
 const locked = () => { if (locks > 0) toast('Erst die laufende Runde beenden.'); return locks > 0; };
 
@@ -51,6 +52,7 @@ let toastT;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
 
 function ui() {
+  document.body.classList.toggle('hr', !!S.hr); document.querySelectorAll('.hrb').forEach(b => b.textContent = S.hr ? 'Zum normalen Tisch' : 'Highroller mit 100.000 €');
   const p = cur();
   $('#bal').textContent = p ? eur(p.bal) : '0 €';
   $('#curName').textContent = p ? 'Spielgeld' : 'Kein Spieler';
@@ -65,7 +67,7 @@ function ui() {
     el('i', { style: `--c:${q.color}` }), el('span', {}, q.name + (online() && q.id === S.on.id ? ' (du)' : '')),
     online() && here(q) && GAMES[q.game] && q.id !== S.on.id ? el('small', {}, GAMES[q.game].name) : null,
     q.loan ? el('small', {}, `${eur(q.loan)} geliehen`) : null,
-    q.bal < 10 && !locks && S.players.includes(q) ? el('button', { className: 'btn quiet', onclick() { q.bal += START; q.loan += START; toast(`${q.name} leiht sich 1.000 €.`); ui(); } }, '1.000 € leihen') : null,
+    q.bal < START() / 100 && !locks && S.players.includes(q) ? el('button', { className: 'btn quiet', onclick() { q.bal += START(); q.loan += START(); toast(`${q.name} leiht sich ${eur(START())}.`); ui(); } }, `${eur(START())} leihen`) : null,
     el('b', {}, eur(q.bal)))));
   $('#log').replaceChildren(...(S.log.length ? S.log.map(l => el('tr', {}, el('td', {}, l.g), el('td', {}, l.n), el('td', {}, l.b ? eur(l.b) : '–'), el('td', {}, l.m != null ? mx(l.m) : '–'), el('td', { className: l.d > 0 ? 'win' : '' }, (l.d > 0 ? '+' : '') + eur(l.d)))) : [el('tr', {}, el('td', { colSpan: 5, className: 'empty' }, 'Noch keine Runde gespielt.'))]));
   if (S.game === 'lobby') lobbyLive();
@@ -88,7 +90,7 @@ function addPlayer() {
   const n = $('#addName').value.trim(); if (!n) return;
   if (S.players.length >= 8) return toast('Maximal 8 Spieler.');
   const used = S.players.map(p => p.color);
-  const p = { id: Date.now() + '-' + ri(1e6), name: n, bal: START, loan: 0, color: COLORS.find(c => !used.includes(c)) };
+  const p = { id: Date.now() + '-' + ri(1e6), name: n, bal: START(), loan: 0, color: COLORS.find(c => !used.includes(c)) };
   S.players.push(p); S.cur ??= p.id; $('#addName').value = ''; renderPlayers(); ui();
 }
 $('#addName').oninput = () => { $('#closePlayers').disabled = !S.players.length && !$('#addName').value.trim(); };
@@ -100,7 +102,7 @@ let armed = false;
 const disarm = () => { armed = false; $('#reset').textContent = 'Abend zurücksetzen'; };
 $('#reset').onclick = () => {
   if (!armed) { armed = true; $('#reset').textContent = 'Wirklich alles auf Anfang?'; return; }
-  S.players.forEach(p => { p.bal = START; p.loan = 0; }); S.log = []; S.hist = []; disarm(); ui(); toast('Alle starten wieder mit 1.000 €.');
+  S.players.forEach(p => { p.bal = START(); p.loan = 0; }); S.log = []; S.hist = []; disarm(); ui(); toast('Alle starten wieder von vorn.');
 };
 
 /* Ton */
@@ -209,7 +211,7 @@ const SLOTN = new Set(Object.values(SLOTS).map(x => x.name));
 function celebrate(p, game, plus, m) {
   let l = TIERS.length - 1; while (m < TIERS[l].min) l--;
   if (game === 'Plinko' && m < 1.5 || SLOTN.has(game) && m < 2) return sound('win');
-  const T = TIERS[l], box = $('#win'), amt = $('#winAmt'), title = T.t[ri(T.t.length)], t0 = performance.now(), up = Math.min(T.ms * .55, 1900);
+  const T = TIERS[l], box = $('#win'), amt = $('#winAmt'), len = eur(plus).length + 1; amt.style.fontSize = len > 9 ? `min(110px, ${170 / len}vw)` : ''; const title = T.t[ri(T.t.length)], t0 = performance.now(), up = Math.min(T.ms * .55, 1900);
   fanfare(l); rain(T.coins, T.ms); if (l) fountain(30 * l); if (l > 1) fireworks(T.ms); else fireworks(0);
   $('#winTitle').textContent = title; $('#winWho').textContent = `${p.name} räumt ab, ${mx(m)}`;
   box.className = ''; void box.offsetWidth; box.className = `on t${l}` + (game === 'Rakete' ? ' low' : ''); box.style.setProperty('--c', p.color);
@@ -224,7 +226,7 @@ function celebrate(p, game, plus, m) {
 function clock() {
   const n = new Date(), y = n.getFullYear();
   if (y > S.year) {
-    S.year = y; S.players.forEach(p => p.bal += 1000); ui(); fireworks(20000); toast(`Frohes neues Jahr! 1.000 € für alle.`);
+    S.year = y; S.players.forEach(p => p.bal += S.hr ? 10000 : 1000); ui(); fireworks(20000); toast(`Frohes neues Jahr! ${eur(S.hr ? 10000 : 1000)} für alle.`);
   }
   if (n.getMonth() === 0 && n.getDate() === 1) { $('#clockLabel').textContent = 'Frohes neues Jahr'; $('#hClock').textContent = $('#clock').textContent = y; $('#hTitle').textContent = 'Frohes neues Jahr'; return; }
   const s = Math.ceil((new Date(y + 1, 0, 1) - n) / 1000), d = Math.floor(s / 86400), pad = v => String(v).padStart(2, '0');
@@ -457,14 +459,14 @@ GAMES.wuerfel = { name: 'Würfel', mount(C, T) {
 } };
 
 GAMES.roulette = { name: 'Roulette', mount(C, T) {
-  const VAL = [1, 5, 25, 100, 500, 1000], table = T.parentElement, small = innerWidth <= 860;
+  const HX = S.hr ? 100 : 1, VAL = [1, 5, 25, 100, 500, 1000].map(v => v * HX), table = T.parentElement, small = innerWidth <= 860;
   table.classList.add('rl'); T.classList.add('felt');
-  let bets = {}, prev = null, busy = false, order = [], chip = VAL.includes(S.chip) ? S.chip : 25, w3 = null, alive = true, rot = 0;
+  let bets = {}, prev = null, busy = false, order = [], chip = VAL.includes(S.chip) ? S.chip : 25 * HX, w3 = null, alive = true, rot = 0;
   S.rh ??= [];
   const colOf = n => !n ? 'g' : RED.has(n) ? 'r' : 'b', sum = () => Object.values(bets).reduce((a, b) => a + b, 0);
   const wheel = el('div', { className: 'wheel3' }), call = el('div', { className: 'call', role: 'status' }), hist = el('div', { className: 'rhist' }), board = el('div', { className: 'rboard' }), cells = {};
   const short = v => v >= 1000 ? String(Math.floor(v / 100) / 10).replace('.', ',') + 'k' : v;
-  const disc = v => el('span', { className: 'chip c' + [...VAL].reverse().find(x => x <= v) }, el('b', {}, short(v)));
+  const disc = v => el('span', { className: 'chip c' + [...VAL].reverse().find(x => x <= v) / HX }, el('b', {}, short(v)));
   const cell = (k, t, cls, st = '') => {
     cells[k] = el('button', { className: cls, style: st, onclick() {
       if (busy) return; const p = cur(); if (!p) return openPlayers();
@@ -623,7 +625,7 @@ function seeded(txt) {
   let a = h >>> 0; const f = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   for (let i = 0; i < 5; i++) f(); return f;
 }
-const roomKey = () => S.on ? S.on.room : 'lokal';
+const roomKey = () => (S.on ? S.on.room : 'lokal') + (S.hr ? '|HR' : '');
 const HOUR = 3600e3, WAITMS = 9000, REST = 3500; let lrc = null;
 function liveRocket(t) {
   const h = Math.floor(t / HOUR) * HOUR, id = roomKey() + h;
@@ -643,7 +645,7 @@ const here = q => q.id === S.on?.id || Date.now() - (q.at || 0) < 50000;
 const lib = () => netLib ??= import('./net.js?7');
 function sync(force) {
   if (!net || !S.on || !S.players[0]) return; const p = S.players[0], j = JSON.stringify([p.bal, p.loan, S.game]);
-  if (j === lastSent && !force) return; if (j !== lastSent) { S.on.v = (S.on.v || 0) + 1; lastSent = j; try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(KEY + ':' + S.on.id, JSON.stringify(S)); } catch {} }
+  if (j === lastSent && !force) return; if (j !== lastSent) { S.on.v = (S.on.v || 0) + 1; lastSent = j; try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(slot4(S.on.id, S.hr), JSON.stringify(S)); } catch {} }
   clearTimeout(putT); putT = setTimeout(() => net && S.on && net.put(S.on.id, { id: p.id, name: p.name, color: p.color, bal: p.bal, loan: p.loan, game: S.game, v: S.on.v, year: S.year, sid, t: now() }), 350);
 }
 setInterval(() => { if (net && S.on && !document.hidden) sync(true); if (S.on) ui(); }, 20000);
@@ -685,28 +687,43 @@ $('#loginForm').onsubmit = async e => {
   if (!name) return err('Gib deinen Namen ein.'); if (!/^\d{4}$/.test(pin)) return err('Die PIN braucht 4 Ziffern.');
   let room = cleanRoom($('#lRoom').value); if (room && room.length < 6) return err('Der Tischcode ist zu kurz.'); room ||= newRoom();
   $('#lGo').disabled = true; $('#lGo').textContent = 'Verbinde …'; $('#lErr').textContent = '';
-  try {
-    const L = await lib(), id = await L.accountId(room, name, pin); net?.close(); others.clear(); let hit = null, go; const found = new Promise(r => go = r);
+  try { const L = await lib(); await enter(room, await L.accountId(room, name, pin), name, hashHr(), err); err(''); if ($('#login').open && S.on?.room === room && net) $('#login').close(); }
+  catch (x) { if (x?.say) return err(x.say); wantRemote = null; net?.close(); net = null; if (S.on) resume(); err('Keine Verbindung zum Tisch. Prüf dein Internet und versuch es nochmal.'); }
+};
+async function enter(room, id, name, hr) {
+    const L = await lib(); duel.open.clear(); clearTimeout(putT); net?.close(); others.clear(); let hit = null, go; const found = new Promise(r => go = r);
     wantRemote = { id, got(o) { if (!hit || o.v > hit.v) hit = o; setTimeout(go, 700); } };
-    net = await L.join(room, { state: onState, event: onEvent, status: setNet });
+    net = await L.join(room + (hr ? '|HR' : ''), { state: onState, event: onEvent, status: setNet });
     for (let i = 0; i < 45 && !net.online(); i++) await wait(200);
     if (!net.online()) throw 0;
     await Promise.race([found, wait(2600)]); wantRemote = null;
-    let c = null; try { c = JSON.parse(localStorage.getItem(KEY + ':' + id)); } catch {}
-    if (!hit && !c && [...others.values()].some(o => o.name.toLowerCase() === name.toLowerCase())) { net.close(); net = null; return err('Den Namen gibt es hier schon. Falsche PIN, oder nimm einen anderen Namen.'); }
-    if (!S.on) try { localStorage.setItem(KEY + ':lokal', JSON.stringify(S)); } catch {}
-    const used = [...others.values()].map(o => o.color), mute = S.mute, f = fresh();
+    let c = null; try { c = JSON.parse(localStorage.getItem(slot4(id, hr))); } catch {}
+    if (!hit && !c && [...others.values()].some(o => o.name.toLowerCase() === name.toLowerCase())) { net.close(); net = null; if (S.on) resume(); throw { say: 'Den Namen gibt es hier schon. Falsche PIN, oder nimm einen anderen Namen.' }; }
+    if (!S.on) try { localStorage.setItem(slot4('lokal', S.hr), JSON.stringify(S)); } catch {}
+    const used = [...others.values()].map(o => o.color), mute = S.mute, g0 = S.game, f = fresh(); f.game = g0; if (hr) f.bet = 5000; S.hr = hr;
     if (c && c.on && (!hit || (c.on.v || 0) >= hit.v)) S = Object.assign(f, c);
-    else { S = Object.assign(f, { players: [hit ? { id, name: hit.name, bal: hit.bal, loan: hit.loan, color: hit.color } : { id, name, bal: START, loan: 0, color: COLORS.find(x => !used.includes(x)) || COLORS[ri(8)] }], cur: id }); if (hit?.year) S.year = hit.year; }
-    S.on = { room, id, v: Math.max(hit?.v || 0, c?.on?.v || 0) }; S.mode = 'online'; S.last = { room, name }; S.mute = mute; lastSent = '';
-    history.replaceState(null, '', location.pathname + location.search + '#tisch=' + room);
-    err(''); $('#login').close(); show(S.game); emit({ t: 'emo', e: '🎆' }); toast(hit || c ? `Willkommen zurück, ${name}.` : `Willkommen am Tisch, ${name}.`); if (![...others.values()].some(here)) openTable();
-  } catch (x) { wantRemote = null; net?.close(); net = null; if (S.on) resume(); err('Keine Verbindung zum Tisch. Prüf dein Internet und versuch es nochmal.'); }
-};
-async function resume() { try { const L = await lib(); net = await L.join(S.on.room, { state: onState, event: onEvent, status: setNet }); for (let i = 0; i < 60 && !net.online(); i++) await wait(250); await wait(1500); sync(true); } catch { setNet(false); } }
+    else { S = Object.assign(f, { players: [hit ? { id, name: hit.name, bal: hit.bal, loan: hit.loan, color: hit.color } : { id, name, bal: START(), loan: 0, color: COLORS.find(x => !used.includes(x)) || COLORS[ri(8)] }], cur: id }); if (hit?.year) S.year = hit.year; }
+    S.hr = hr; S.on = { room, id, v: Math.max(hit?.v || 0, c?.on?.v || 0) }; S.mode = 'online'; S.last = { room, name }; S.mute = mute; lastSent = '';
+    history.replaceState(null, '', tableLink());
+    show(S.game); emit({ t: 'emo', e: '🎆' }); toast(hr ? `Highroller-Tisch, ${name}. Viel Glück.` : hit || c ? `Willkommen zurück, ${name}.` : `Willkommen am Tisch, ${name}.`); if (!hr && ![...others.values()].some(here)) { $('#login').close(); openTable(); }
+}
+const hashHr = () => /modus=hr/i.test(location.hash);
+let hopping = false;
+async function toggleHr() {
+  if (hopping || locked()) return; const hr = !S.hr;
+  if (S.on) {
+    const { room, id } = S.on, name = S.players[0].name; hopping = true; save(); net?.put(id, { id, name, color: S.players[0].color, bal: S.players[0].bal, loan: S.players[0].loan, game: 'lobby', v: ++S.on.v, year: S.year, sid, t: now() }); save(); toast('Tisch wird gewechselt …'); await wait(250);
+    try { await enter(room, id, name, hr); } catch { wantRemote = null; net?.close(); S.hr = !hr; ui(); resume(); toast('Keine Verbindung. Versuch es gleich nochmal.'); } hopping = false; return;
+  }
+  save(); try { localStorage.setItem(slot4('lokal', S.hr), JSON.stringify(S)); } catch {}
+  let l = null; try { l = JSON.parse(localStorage.getItem(slot4('lokal', hr))); } catch {} const o = S; S = Object.assign(fresh(), hr ? { bet: 5000 } : {}, l || {}); S.hr = hr; S.mode = o.mode; S.last = o.last; S.mute = o.mute; S.game = o.game;
+  for (const p of o.players) if (!S.players.some(q => q.id === p.id)) S.players.push({ ...p, bal: START(), loan: 0 }); S.players = S.players.filter(q => o.players.some(p => p.id === q.id)); S.cur = o.cur; show(S.game); toast(hr ? 'Highroller: jeder hat 100.000 € Spielgeld.' : 'Zurück am normalen Tisch.');
+}
+document.querySelectorAll('.hrb').forEach(b => b.onclick = toggleHr);
+async function resume() { try { const L = await lib(); net = await L.join(roomKey(), { state: onState, event: onEvent, status: setNet }); for (let i = 0; i < 60 && !net.online(); i++) await wait(250); await wait(1500); sync(true); } catch { setNet(false); } }
 $('#lLocal').onclick = () => { S.mode = 'lokal'; $('#login').close(); save(); openPlayers(); };
 $('#toLogin').onclick = () => { switching = true; $('#players').close(); setTimeout(() => { switching = false; openLogin(); }, 60); };
-const tableLink = () => location.origin + location.pathname + '#tisch=' + S.on.room;
+const tableLink = () => location.origin + location.pathname + '#tisch=' + S.on.room + (S.hr ? '&modus=hr' : '');
 async function openTable() {
   $('#tCode').textContent = S.on.room; $('#tWho').textContent = `Du bist als ${S.players[0].name} eingeloggt.`; if (!$('#tableDlg').open) $('#tableDlg').showModal();
   $('#qr').innerHTML = (await lib()).qr(tableLink());
@@ -714,15 +731,15 @@ async function openTable() {
 $('#tClose').onclick = () => $('#tableDlg').close();
 $('#tShare').onclick = async () => { const url = tableLink(); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Böller Casino', text: 'Komm an den Tisch, reines Spielgeld:', url }); else { await navigator.clipboard.writeText(url); $('#tShare').textContent = 'Link kopiert'; setTimeout(() => $('#tShare').textContent = 'Link teilen', 1800); } } catch {} };
 $('#tOut').onclick = () => {
-  const last = S.last; save(); clearTimeout(putT); net?.close(); net = null; others.clear(); let l = null; try { l = JSON.parse(localStorage.getItem(KEY + ':lokal')); } catch {}
+  const last = S.last; save(); clearTimeout(putT); net?.close(); net = null; others.clear(); let l = null; try { l = JSON.parse(localStorage.getItem(slot4('lokal', false))); } catch {}
   S = Object.assign(fresh(), l || {}); delete S.on; S.last = last; S.mode = undefined; setNet(true); history.replaceState(null, '', location.pathname + location.search); $('#tableDlg').close(); show(S.game); openLogin(last?.room);
 };
 function boot() {
   show(S.game); const h = hashRoom();
-  if (S.on && (!h || h === S.on.room)) { resume(); if (!h) history.replaceState(null, '', location.pathname + location.search + '#tisch=' + S.on.room); }
+  if (S.on && (!h || h === S.on.room)) { resume(); if (h && hashHr() && !S.hr) toggleHr(); else history.replaceState(null, '', tableLink()); }
   else if (h) openLogin(h); else if (!S.players.length) openLogin();
 }
-addEventListener('hashchange', () => { const h = hashRoom(); if (h && h !== S.on?.room && !locks) openLogin(h); });
+addEventListener('hashchange', () => { const h = hashRoom(); if (h && h !== S.on?.room && !locks) openLogin(h); else if (h && S.on && hashHr() !== !!S.hr && !locks) toggleHr(); });
 
 /* ---------- Duell-Logik (läuft auch im Hintergrund) ---------- */
 const duel = {

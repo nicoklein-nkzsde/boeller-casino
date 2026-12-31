@@ -388,3 +388,9 @@ dialog{border-radius:10px;background:#1c1f26}#react{padding:28px 0 0}#react butt
 @media(max-width:1180px){.feat .tile{aspect-ratio:16/10}}
 @media(max-width:860px){.feat .tiles{grid-template-columns:1fr 1fr}.feat .tile:first-child{grid-column:1/-1;aspect-ratio:2/1}.m5{padding:6px}.m5 .reel{height:56vw;font-size:10.500vw}.reels5{gap:2px;padding:3px}.hud{padding:0 10px;min-height:42px;margin-top:6px}.hud b{font-size:24px}.ptab .sy{font-size:24px}.ban{border-radius:10px}.ban .sy{font-size:64px}}
 .strip,.strip .sy{width:100%}.hot .ban .sy{opacity:1}.m5 .reel>.strip{display:block}
+
+/* Highroller */
+.hbtn{display:flex;flex-wrap:wrap;gap:10px}.hrb{background:#0b0d10;color:#ffd35c;box-shadow:inset 0 0 0 2px #d9a441}
+.hr .wallet{box-shadow:0 0 0 2px #d9a441}.hr .wallet b{color:#ffd35c}.hr .logo em{color:#ffd35c}
+.hr .hero{background:linear-gradient(90deg,#0b0b0d 0 34%,#0b0b0de8 48%,#0b0b0d00 78%),url(img/roulette.webp) right 38%/52% auto no-repeat #1a1408;box-shadow:inset 0 0 0 2px #d9a441}.hr .hero b{color:#ffd35c}
+@media(max-width:860px){.wallet{flex-direction:column;align-items:flex-start;justify-content:center;padding:0 10px;height:44px}.wallet span{padding:0;font-size:12px;line-height:1.1}.wallet b{font-size:19px;line-height:1.1;padding:0}.hero dl{display:none}.hr .hero{background:linear-gradient(90deg,#0b0b0d 25%,#0b0b0d22),url(img/roulette.webp) right 38%/75% auto no-repeat #1a1408}.hbtn .btn{padding:0 13px}}

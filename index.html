@@ -8,7 +8,7 @@
 <meta name="description" content="Silvester-Casino mit reinem Spielgeld.">
 <title>Böller Casino</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffc24b'/%3E%3Cpath d='M16 5l2.6 7.6L26 10l-4.600 6L26 22l-7.400-2.600L16 27l-2.600-7.600L6 22l4.600-6L6 10l7.400 2.600z' fill='%231a1236'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?8">
+<link rel="stylesheet" href="style.css?9">
 </head>
 <body>
 <header class="top">
@@ -25,7 +25,7 @@
 <main>
   <div id="lobby">
     <section class="hero">
-      <div><p id="hTitle">Bis Mitternacht</p><b id="hClock">00:00:00</b><button class="btn go" id="hPlay">Zur Live-Rakete</button></div>
+      <div><p id="hTitle">Bis Mitternacht</p><b id="hClock">00:00:00</b><div class="hbtn"><button class="btn go" id="hPlay">Zur Live-Rakete</button><button class="btn hrb"></button></div></div>
       <dl><div><dt>Am Tisch</dt><dd id="hIn">0</dd></div><div><dt>Führt gerade</dt><dd id="hLead">–</dd></div><div><dt>Letzter großer Gewinn</dt><dd id="hWin">–</dd></div></dl>
     </section>
     <div id="rows"></div>
@@ -49,7 +49,7 @@
 <div id="tabs" role="navigation" aria-label="Menü"><button data-t="lobby">Lobby</button><button data-t="rank">Rangliste</button><button data-t="invite">Tisch</button></div>
 <dialog id="players">
   <h2>Wer spielt mit?</h2>
-  <p>Jeder startet mit 1.000 € Spielgeld.</p>
+  <p>Alle spielen mit Spielgeld.</p>
   <form id="addForm"><input id="addName" maxlength="14" placeholder="Name" autocomplete="off" aria-label="Name"><button class="btn quiet">Hinzufügen</button></form>
   <ul id="plist"></ul>
   <button class="btn quiet wide" id="toLogin" type="button">Lieber jeder am eigenen Handy</button>
@@ -80,7 +80,7 @@
 <div id="toast" role="status"></div>
 <div id="win" aria-live="polite"><div id="winTitle"></div><div id="winAmt"></div><div id="winWho"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
-<script src="slots.js?8"></script>
-<script src="app.js?8"></script>
+<script src="slots.js?9"></script>
+<script src="app.js?9"></script>
 </body>
 </html>
